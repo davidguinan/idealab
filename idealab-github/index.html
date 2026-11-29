@@ -1455,6 +1455,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
           <label>Código<input class="ag-in" id="n-codigo" readonly title="Se asigna solo"></label>
           <label>Número business<input class="ag-in" id="n-numero" placeholder="300 000 0000"></label>
           <label>Celular<input class="ag-in" id="n-celular" placeholder="XIAOMI 4"></label>
+          <label>Operador<select class="ag-sel" id="n-operador"></select></label>
           <label>Día que se agrega<input class="ag-in" type="date" id="n-inicio" min="2020-01-01" max="2099-12-31"></label>
           <label class="n-ed" hidden>Estado<select class="ag-sel" id="n-estado"><option>CALENTAMIENTO</option><option>ACTIVO</option><option>SIN USO</option><option>PAUSADO</option><option>BLOQUEADO</option></select></label>
           <label class="n-ed" hidden>País<input class="ag-in" id="n-pais" placeholder="CH, MXN-VZLA…"></label>
@@ -1977,10 +1978,10 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     fn: ({ answer }) => ({ columns: ['fila', 'page_id', 'pagina', 'pais', 'nota', 'producto', 'pixel_id', 'pixel_nombre'], rows: valores(answer).slice(1).map((r, i) => ({ fila: i + 2, page_id: String(r[0] || '').trim(), pagina: String(r[1] || '').trim(), pais: String(r[2] || '').trim(), nota: String(r[3] || ''), producto: String(r[4] || '').trim(), pixel_id: String(r[5] || '').replace(/\D/g, ''), pixel_nombre: String(r[6] || '').trim() })).filter((r) => r.page_id || r.pagina) }),
   });
   dash.loader('numeros', {
-    description: 'La pestaña Numeros como filas: cada número de WhatsApp (bot) con su código, celular, país, portafolio, estado, fecha de inicio y la fan page a la que está vinculado.',
+    description: 'La pestaña Numeros como filas: cada número de WhatsApp (bot) con su código, celular, operador (Claro, Tigo, Movistar…), país, portafolio, estado, fecha de inicio y la fan page a la que está vinculado.',
     fn: ({ answer }) => ({
-      columns: ['fila', 'codigo', 'numero', 'celular', 'pais', 'portafolio', 'estado', 'inicio', 'fan_page', 'nota', 'campanas_asig', 'producto'],
-      rows: valores(answer).slice(1).map((r, i) => ({ fila: i + 2, codigo: String(r[0] || '').trim(), numero: String(r[1] || '').trim(), celular: String(r[2] || '').trim(), pais: String(r[3] || '').trim(), portafolio: String(r[4] || '').trim(), estado: String(r[5] || '').trim().toUpperCase(), inicio: leerFecha(r[6]) || String(r[6] || ''), fan_page: String(r[7] || '').trim(), nota: String(r[8] || ''), campanas_asig: String(r[9] || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^\d{6,}$/.test(x)), producto: String(r[10] || '').trim() }))
+      columns: ['fila', 'codigo', 'numero', 'celular', 'pais', 'portafolio', 'estado', 'inicio', 'fan_page', 'nota', 'campanas_asig', 'producto', 'operador'],
+      rows: valores(answer).slice(1).map((r, i) => ({ fila: i + 2, codigo: String(r[0] || '').trim(), numero: String(r[1] || '').trim(), celular: String(r[2] || '').trim(), pais: String(r[3] || '').trim(), portafolio: String(r[4] || '').trim(), estado: String(r[5] || '').trim().toUpperCase(), inicio: leerFecha(r[6]) || String(r[6] || ''), fan_page: String(r[7] || '').trim(), nota: String(r[8] || ''), campanas_asig: String(r[9] || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^\d{6,}$/.test(x)), producto: String(r[10] || '').trim(), operador: String(r[11] || '').trim() }))
         .filter((r) => r.codigo && (r.numero || r.celular)),
     }),
   });
@@ -3418,7 +3419,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
   const fpGuardadas = {};
   // Pone el título «Producto» en la columna nueva de la hoja (una sola vez por sesión)
   const titulosPuestos = {};
-  const ponerTitulo = async (celda) => { if (titulosPuestos[celda]) return; await escribir('update_values', { range: celda, values: [['Producto']] }); titulosPuestos[celda] = true; };
+  const ponerTitulo = async (celda, texto) => { if (titulosPuestos[celda]) return; await escribir('update_values', { range: celda, values: [[texto || 'Producto']] }); titulosPuestos[celda] = true; };
   const valProd = (pr) => ({ arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[pr] || 'Arte');
   let fpFiltro = 'si', mcFiltro = 'act';
   $('fp-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { fpFiltro = b.dataset.f; dibujarPaginas(); } });
@@ -3529,7 +3530,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     $('numeros-vacio').hidden = N.data.length > 0;
     if (!enEdicion) { $('n-codigo').value = siguienteCodigo(); if (!$('n-inicio').value) $('n-inicio').value = HOY; }
     dibujarMsgCampanas(); dibujarMsgDias();
-    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['campanas', 'Campañas que lo usan'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], N.data, {
+    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['operador', 'Operador'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['campanas', 'Campañas que lo usan'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], N.data, {
       key: 'codigo',
       celda: (td, c, f) => {
         if (c === 'producto') {
@@ -3539,6 +3540,18 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
           se.addEventListener('change', async () => {
             se.disabled = true;
             try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'Peque y Arte' : se.value) + '.', true); dash.refresh('numeros'); }
+            catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
+            se.disabled = false;
+          });
+          td.appendChild(se); return true;
+        }
+        if (c === 'operador') {
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Operador de ' + f.codigo);
+          llenarOperadores(se, f.operador);
+          const antes = se.value;
+          se.addEventListener('change', async () => {
+            se.disabled = true;
+            try { await ponerTitulo('Numeros!L1', 'Operador'); await escribir('update_values', { range: 'Numeros!L' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + (se.value ? ' quedó con operador ' + se.value + '.' : ' quedó sin operador.'), true); dash.refresh('numeros'); }
             catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
             se.disabled = false;
           });
@@ -5107,6 +5120,15 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 
   // Números
   let enEdicion = null;
+  // Operador de cada número (columna L de la pestaña Numeros)
+  const OPERADORES = ['Claro', 'Tigo', 'Movistar', 'WOM', 'Virgin Mobile', 'Móvil Éxito', 'ETB'];
+  function llenarOperadores(se, actual) {
+    se.replaceChildren(new Option('— Sin operador —', ''));
+    const v = String(actual || '').trim(); const igual = OPERADORES.find((o) => o.toLowerCase() === v.toLowerCase());
+    [...OPERADORES, ...(v && !igual ? [v] : [])].forEach((o) => se.appendChild(new Option(o, o)));
+    se.value = igual || v;
+  }
+  llenarOperadores($('n-operador'), '');
   // Un solo conteo para los dos productos: B1, B2, B3… (el producto va aparte, en la columna K)
   const siguienteCodigo = () => { const pref = 'B'; const todosN = window.idealabProducto && window.idealabProducto.crudo('numeros'); const N = todosN ? { status: 'ok', data: todosN } : dash.data('numeros'); const usados = N.status === 'ok' ? N.data.filter((x) => String(x.codigo).trim().toUpperCase().startsWith(pref)).map((x) => Number(String(x.codigo).replace(/\D/g, '')) || 0) : []; return pref + (Math.max(0, ...usados) + 1); };
   // Las campañas de un número ya no se marcan a mano (se detectan solas); se conserva lo que haya en la columna J
@@ -5115,14 +5137,14 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     enEdicion = null; nCamps = new Set(); delete $('n-prod').dataset.editando;
     { const ef = window.idealabProducto.efectivo(); $('n-prod').value = ef === 'peque' ? 'Peque' : 'Arte'; }
     ['n-numero', 'n-celular', 'n-pais', 'n-portafolio', 'n-nota'].forEach((id) => { $(id).value = ''; });
-    $('n-estado').value = 'CALENTAMIENTO'; $('n-inicio').value = HOY; $('n-codigo').value = siguienteCodigo();
+    $('n-estado').value = 'CALENTAMIENTO'; $('n-inicio').value = HOY; $('n-codigo').value = siguienteCodigo(); $('n-operador').value = '';
     document.querySelectorAll('.n-ed').forEach((l) => { l.hidden = true; });
     $('n-guardar').textContent = 'Agregar número'; $('n-limpiar').hidden = true;
   };
   function editarNumero(f) {
     enEdicion = f;
     $('n-prod').value = valProd(window.idealabProducto.prodNum(f)); $('n-prod').dataset.editando = '1';
-    $('n-codigo').value = f.codigo; $('n-numero').value = f.numero; $('n-celular').value = f.celular; $('n-pais').value = f.pais; $('n-portafolio').value = f.portafolio;
+    $('n-codigo').value = f.codigo; $('n-numero').value = f.numero; $('n-celular').value = f.celular; llenarOperadores($('n-operador'), f.operador); $('n-pais').value = f.pais; $('n-portafolio').value = f.portafolio;
     $('n-estado').value = f.estado_hoja || 'CALENTAMIENTO'; $('n-inicio').value = /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) ? f.inicio : ''; $('n-nota').value = f.nota || '';
     nCamps = new Set(f.campanas_asig || []);
     document.querySelectorAll('.n-ed').forEach((l) => { l.hidden = false; });
@@ -5141,12 +5163,12 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     if (!numero) { avisar('n-msg', 'Escribe el número business.', false); return; }
     if (!$('n-celular').value.trim()) { avisar('n-msg', 'Escribe en qué celular está.', false); return; }
     const codigo = enEdicion ? enEdicion.codigo : siguienteCodigo();
-    const fila = [codigo, numero, $('n-celular').value.trim(), $('n-pais').value.trim().toUpperCase(), $('n-portafolio').value.trim().toUpperCase(), enEdicion ? $('n-estado').value : 'CALENTAMIENTO', $('n-inicio').value || HOY, enEdicion ? enEdicion.fan_page || '' : '', $('n-nota').value.trim(), [...nCamps].join(', '), $('n-prod').value];
+    const fila = [codigo, numero, $('n-celular').value.trim(), $('n-pais').value.trim().toUpperCase(), $('n-portafolio').value.trim().toUpperCase(), enEdicion ? $('n-estado').value : 'CALENTAMIENTO', $('n-inicio').value || HOY, enEdicion ? enEdicion.fan_page || '' : '', $('n-nota').value.trim(), [...nCamps].join(', '), $('n-prod').value, $('n-operador').value];
     ocupado(ev.target, true); avisar('n-msg', 'Guardando…', true);
     try {
-      await ponerTitulo('Numeros!K1');
-      if (enEdicion) await escribir('update_values', { range: 'Numeros!A' + enEdicion.fila + ':K' + enEdicion.fila, values: [fila] });
-      else await escribir('append_values', { range: 'Numeros!A1:K1', values: [fila] });
+      await ponerTitulo('Numeros!K1'); await ponerTitulo('Numeros!L1', 'Operador');
+      if (enEdicion) await escribir('update_values', { range: 'Numeros!A' + enEdicion.fila + ':L' + enEdicion.fila, values: [fila] });
+      else await escribir('append_values', { range: 'Numeros!A1:L1', values: [fila] });
       avisar('n-msg', (enEdicion ? 'Cambios guardados en ' : 'Número agregado como ') + codigo + (enEdicion ? '.' : ' en CALENTAMIENTO.'), true);
       limpiarNum();
       dash.refresh('numeros');
