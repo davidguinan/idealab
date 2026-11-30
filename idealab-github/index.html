@@ -1663,7 +1663,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     <!-- MIS NOTAS -->
     <section class="ag-vista" id="notas" data-vista="notas" hidden>
       <div class="ag-card" id="nt-casa">
-        <div class="ag-top"><div><h2>Mis notas</h2><p class="ag-note">Las <b>tareas y pendientes</b> son del equipo: todos las ven, con quién las puso y quién las hizo. Los <b>apuntes</b> son personales: solo tú los ves con tu usuario.</p></div></div>
+        <div class="ag-top"><div><h2>Mis notas</h2><p class="ag-note">Las <b>tareas y pendientes</b> son del equipo: todos las ven, con quién las puso y quién las hizo; solo quien la puso puede editarla o borrarla. Los <b>apuntes</b> son personales: solo tú los ves con tu usuario.</p></div></div>
         <div id="nt-app">
           <div class="nt-pest" id="nt-pest" role="tablist"><button type="button" class="ag-btn" data-p="tareas" aria-pressed="true">✅ Tareas del equipo <span class="nt-cnt" id="nt-cnt"></span></button><button type="button" class="ag-btn" data-p="apuntes" aria-pressed="false">📝 Mis apuntes</button></div>
           <div id="nt-p-tareas">
@@ -6504,7 +6504,7 @@ if ('serviceWorker' in navigator) {
       const ck = document.createElement('input'); ck.type = 'checkbox'; ck.checked = t.hecho; ck.title = t.hecho ? 'Marcar como no hecha' : 'Marcar como hecha'; ck.setAttribute('aria-label', 'Hecha');
       ck.addEventListener('change', () => { ck.disabled = true; pedirT({ accion: 'tareas_hecha', id: t.id, hecho: ck.checked }).catch((e) => { msg('nt-msg', 'No se pudo guardar: ' + (e.message || e), false); ck.checked = !ck.checked; ck.disabled = false; }); });
       const cuerpo = document.createElement('div'); cuerpo.style.minWidth = '0';
-      const puede = esSocio() || t.creada_por === miNombre();
+      const puede = !!miNombre() && t.creada_por === miNombre(); // solo quien la puso puede editarla o borrarla
       if (editT === t.id) {
         const ed = document.createElement('div'); ed.className = 'nt-ed';
         const ta = document.createElement('textarea'); ta.className = 'ag-in'; ta.rows = 3; ta.value = t.texto;
@@ -6516,7 +6516,7 @@ if ('serviceWorker' in navigator) {
         setTimeout(() => ta.focus(), 0);
       } else {
         const tx = document.createElement('div'); tx.className = 'nt-t'; tx.textContent = t.texto;
-        if (puede) { tx.title = 'Toca para editar'; tx.addEventListener('click', () => { editT = t.id; pintar(); }); } else tx.style.cursor = 'default';
+        if (puede) { tx.title = 'Toca para editar'; tx.addEventListener('click', () => { editT = t.id; pintar(); }); } else { tx.style.cursor = 'default'; tx.title = 'Solo ' + (t.creada_por || 'quien la puso') + ' puede editarla'; }
         const meta = document.createElement('span'); meta.className = 'nt-meta';
         const pill = document.createElement('span'); pill.className = 'nt-pill ' + (t.tipo === 'Pendiente' ? 'Pendiente' : 'Tarea'); pill.textContent = t.tipo;
         const pp = document.createElement('span'); pp.className = 'nt-para-p' + (t.para === miNombre() ? ' yo' : ''); pp.textContent = 'Para: ' + (t.para === 'Todos' ? 'todo el equipo' : t.para === miNombre() ? 'ti' : t.para);
