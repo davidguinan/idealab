@@ -2035,6 +2035,8 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
         else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
         else filas.push({ tipo: 'porcentaje', parametro: a, nombre: a, valor: leerValor(r[1]), rol: '', correo: '', nota: String(r[2] || ''), fila });
       });
+      // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
+      filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
       return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo'], rows: filas };
     },
   });
@@ -4669,6 +4671,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
   });
   $('bit-met').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { bitMet = b.dataset.m; dibujar(); } });
 
+  let baseEditando = false, baseBorrador = null;
   function dibujarContabilidad() {
     const L = dash.data('liquidacion');
     const sel = $('liq-periodo');
@@ -4719,6 +4722,44 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
     if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + '% después de proveedores y trabajadoras', t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
     dp(filaRep('Anthony Guiñan', t.pct_s1 + '% del resto', t.socio1, '#F5B800', fuente, 'socio1', t.clave), 'Anthony Guiñan', 'socio', t.socio1);
     dp(filaRep('Alejandra Acosta', t.pct_s2 + '% del resto', t.socio2, '#F5B800', fuente, 'socio2', t.clave), 'Alejandra Acosta', 'socio', t.socio2);
+    // Base: valor fijo que se decide a mano (por ejemplo 500.000). Se guarda en Config!H2 y lo ven igual todos
+    {
+      const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
+      const vb = fb && fb.valor !== null ? fb.valor : 0;
+      const celB = filaRep('Base', 'Valor fijo que tú decides · toca ✎ para cambiarlo', vb, '#94A3B8', 'config', 'valor', 'base');
+      const vEl = celB.parentElement.children[1]; vEl.dataset.where = 'parametro=base';
+      const pintar = () => {
+        vEl.replaceChildren();
+        if (baseEditando) {
+          const inp = document.createElement('input'); inp.type = 'number'; inp.className = 'ag-in'; inp.min = '0'; inp.step = '1000'; inp.style.width = '130px'; inp.value = baseBorrador !== null ? baseBorrador : vb;
+          inp.addEventListener('input', () => { baseBorrador = inp.value; });
+          const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar'; ok.style.marginLeft = '6px';
+          const no = document.createElement('button'); no.type = 'button'; no.className = 'ag-btn'; no.textContent = 'Cancelar'; no.style.marginLeft = '4px';
+          const msg = document.createElement('small'); msg.style.display = 'block';
+          no.addEventListener('click', () => { baseEditando = false; baseBorrador = null; pintar(); });
+          const guardar = async () => {
+            const n = Number(inp.value);
+            if (inp.value === '' || !Number.isFinite(n) || n < 0) { msg.textContent = 'Escribe un valor en pesos (0 o más).'; return; }
+            ok.disabled = true; no.disabled = true; msg.textContent = 'Guardando…';
+            try {
+              await escribir('update_values', { range: 'Config!H1:H2', values: [['Base del reparto (COP)'], [Math.round(n)]] });
+              baseEditando = false; baseBorrador = null; dash.refresh('config');
+              fb ? (fb.valor = Math.round(n)) : null; dibujarContabilidad();
+            } catch (e) { msg.textContent = textoError(e); ok.disabled = false; no.disabled = false; }
+          };
+          ok.addEventListener('click', guardar);
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') no.click(); });
+          vEl.append(inp, ok, no, msg);
+          if (!vEl.dataset.foco) { vEl.dataset.foco = '1'; setTimeout(() => inp.focus(), 0); }
+        } else {
+          const tx = document.createElement('span'); tx.textContent = cop.format(vb);
+          const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'ag-btn'; ed.textContent = '✎'; ed.title = 'Cambiar la base'; ed.style.marginLeft = '8px'; ed.style.padding = '2px 8px';
+          ed.addEventListener('click', () => { baseEditando = true; baseBorrador = null; pintar(); });
+          vEl.append(tx, ed);
+        }
+      };
+      pintar();
+    }
 
     const filasP = filasLP.filter((r) => r.periodo === periodoSel && (!paisCierre || r.pais === paisCierre));
     tabla($('t-liq-paises'), [['pais', 'País'], ['ventas_n', 'Ventas', 'num'], ['ventas', 'Facturación COP', 'num'], ['pauta_iva', 'Pauta IVA COP', 'num'], ['gastos', 'Gastos COP', 'num'], ['utilidad', 'Utilidad COP', 'num'], ['comision', 'Comisión COP', 'num'], ['moneda', 'Moneda'], ['ventas_local', 'Facturación local', 'num'], ['pauta_local', 'Pauta local', 'num'], ['utilidad_local', 'Utilidad local', 'num'], ['comision_local', 'Comisión local', 'num']], filasP, {
