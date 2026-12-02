@@ -1,7 +1,7 @@
 // ---- Detalle de los avisos de ventas: al tocar el aviso amarillo, dice en qué hoja y en qué fila
 // están las ventas repetidas y las filas sin fecha válida, para poder ir a corregirlas.
 // Lee las hojas de ClicChat del archivo VEN 2026 (compartido con enlace) tal como se ven y
-// usa las mismas reglas del servidor (repetida = misma fecha con hora, mismo valor y mismo AD ID que una fila anterior).
+// usa las mismas reglas del servidor (repetida = misma fecha con hora, mismo valor, mismo AD ID y mismo número de cliente que una fila anterior).
 (() => {
   const VENTAS_ID = '1LV6ubaW7XlUn79u7Zu6uD4DjVOiI-IymxKAWokwBNjY';
   const $ = (id) => document.getElementById(id);
@@ -56,11 +56,11 @@
         const filas = (await leerHoja(h)).map((r, i) => venta(r, i + 2));
         // Sin fecha válida: tienen valor pero la fecha no se puede leer
         const ilegibles = filas.filter((f) => valorNum(f.valor) > 0 && !fechaOk(f.fecha));
-        // Repetidas: la misma regla del servidor (misma fecha con hora, mismo valor y mismo AD ID que una fila anterior)
+        // Repetidas: la misma regla del servidor (misma fecha con hora, valor, AD ID y número que una fila anterior)
         const vistas = {}, repetidas = [];
         filas.forEach((f) => {
           if (!/\d:\d\d/.test(f.fecha)) return;
-          const k = f.fecha + '|' + f.valor + '|' + f.ad_id;
+          const k = f.fecha + '|' + f.valor + '|' + f.ad_id + '|' + f.numero; // igual que el servidor: incluye el número del cliente
           const o = vistas[k];
           if (!o) { vistas[k] = f; return; }
           repetidas.push({ ...f, igual_a: o.fila, otra: o, distinta: (f.numero && o.numero && f.numero !== o.numero) || (f.nombre && o.nombre && f.nombre !== o.nombre) });
