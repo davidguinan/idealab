@@ -32,24 +32,44 @@
   // Números y fan pages: columna «Producto» (Arte, Devo o Ambos; «Peque» viejo cuenta como Devo).
   // Ventas de Devo: las de las hojas que en la pestaña Productos tienen un producto con «Devo» (o el viejo Peque / niños).
   // Gastos: columna J de Gastos = Arte, Devo (o Peque) o Compartido (vacío = Arte). Lo compartido se reparte con el % de Config.
-  const PRODS = ['todos', 'arte', 'peque'];
+  // Productos: 'arte' (ArteTerapia), 'peque' (en pantalla «Devo»: devocional para mujeres; antes Peque) y 'hilo' (figuras con hilo).
+  // 'todos' es la vista «Global». Campañas: HILO en el nombre = Hilo; DEVO o PEQ (o la cuenta PEQUE) = Devo; lo demás = Arte.
+  const PRODS = ['todos', 'arte', 'peque', 'hilo'];
+  const PRODS_CR = ['arte', 'peque', 'hilo'];
   let producto = PRODS.includes(LS.get('idealab_producto')) ? LS.get('idealab_producto') : 'todos';
-  let productoCr = LS.get('idealab_producto_cr') === 'peque' ? 'peque' : 'arte';
+  let productoCr = PRODS_CR.includes(LS.get('idealab_producto_cr')) ? LS.get('idealab_producto_cr') : 'arte';
   let vistaProd = 'inicio';
-  // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto» (Arte, Peque o Ambos)
+  // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto»
   const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'contabilidad'];
   const efectivo = () => (vistaProd === 'creativos' ? productoCr : VISTAS_PROD.includes(vistaProd) ? producto : 'todos');
   const esPeqTxt = (s) => /(^|[^A-Z0-9])(PEQ(UE)?|DEVO)([^A-Z]|$)/i.test(String(s || ''));
+  const esHiloTxt = (s) => /(^|[^A-Z0-9])HILO([^A-Z]|$)/i.test(String(s || ''));
   const esPeqProd = (s) => /peq|devo|mujer|creciendo|niñ|nin[oa]s|infantil/i.test(String(s || ''));
+  const esHiloProd = (s) => /hilo/i.test(String(s || ''));
+  const prodDeProd = (s) => (esHiloProd(s) ? 'hilo' : esPeqProd(s) ? 'peque' : 'arte');
   const esPeqNum = (cod) => /^P\d+$/i.test(String(cod || '').trim());
-  // Producto elegido a mano (columna «Producto» de Numeros y de Fan_pages): Arte, Peque o Ambos (Peque/Arte)
-  const leerProd = (s) => { const t = String(s || '').trim().toLowerCase(); if (!t) return ''; if (/ambos|\/|juntos|los dos/.test(t)) return 'ambos'; if (/^pe|^devo|mujer|creciendo|niñ|infantil/.test(t)) return 'peque'; if (/^ar/.test(t)) return 'arte'; return ''; };
+  // Producto elegido a mano (columna «Producto» de Numeros y de Fan_pages): Arte, Devo, Hilo o Ambos (= todos los productos)
+  const leerProd = (s) => { const t = String(s || '').trim().toLowerCase(); if (!t) return ''; if (/ambos|todos|\/|juntos|los dos|global/.test(t)) return 'ambos'; if (/^hilo/.test(t)) return 'hilo'; if (/^pe|^devo|mujer|creciendo|niñ|infantil/.test(t)) return 'peque'; if (/^ar/.test(t)) return 'arte'; return ''; };
   const prodNum = (n) => leerProd(n && n.producto) || (esPeqNum(n && n.codigo) ? 'peque' : 'arte');
   const vaEn = (prod, p) => p === 'todos' || prod === 'ambos' || prod === p;
-  const NOMBRE_PROD = { arte: 'Arte', peque: 'Devo', ambos: 'Ambos (Devo/Arte)' };
-  const prodGasto = (g) => { const p = String(g.producto || '').trim().toLowerCase(); return p.startsWith('pe') || p.startsWith('devo') ? 'peque' : p.startsWith('co') ? 'compartido' : 'arte'; };
+  const NOMBRE_PROD = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Todos (Arte, Devo e Hilo)' };
+  const NOM = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' };
+  // Gastos: columna J = Arte, Devo, Hilo o varios juntos («Arte+Devo», «Arte+Devo+Hilo»): se reparte en partes iguales.
+  // «Compartido» (viejo) = Arte y Devo con el % de Config. Vacío = Arte.
+  const repartoGasto = (g) => {
+    const t = String(g.producto || '').trim().toLowerCase();
+    if (t.startsWith('co')) { const k = pctCompartidoPeque(); return { arte: 100 - k, peque: k }; }
+    const l = [];
+    if (/arte|^ar/.test(t)) l.push('arte');
+    if (/devo|pe(q|que)|mujer/.test(t)) l.push('peque');
+    if (/hilo/.test(t)) l.push('hilo');
+    if (/todos|global/.test(t)) l.splice(0, l.length, 'arte', 'peque', 'hilo');
+    if (!l.length) l.push('arte');
+    const o = {}; l.forEach((x) => { o[x] = 100 / l.length; }); return o;
+  };
+  const nombreReparto = (g) => Object.keys(repartoGasto(g)).map((x) => NOM[x]).join(' + ');
   const crudo = {};
-  // Cuenta publicitaria PEQUE: todo lo que venga de ella cuenta como producto Peque (aunque la campaña no diga PEQ)
+  // Cuenta publicitaria PEQUE: lo que venga de ella sin HILO en el nombre cuenta como Devo
   const CUENTA_PEQUE = '985534177360479';
   const esCtaPeq = (r) => {
     if (!r) return false;
@@ -57,6 +77,7 @@
     const c = ((crudo.meta_campanas && crudo.meta_campanas.data) || []).find((x) => x.campana_id === r.campana_id);
     return !!(c && String(c.cuenta_id || '') === CUENTA_PEQUE);
   };
+  const prodCamp = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esCtaPeq(r) || esPeqTxt(txt) ? 'peque' : 'arte');
   const pctCompartidoPeque = () => {
     const C = crudo.config ? crudo.config.data : [];
     const f = (C || []).find((c) => c.tipo === 'porcentaje' && /compartid/i.test(c.parametro));
@@ -64,49 +85,48 @@
     return Math.min(100, Math.max(0, v));
   };
   const paginasDe = () => {
-    const peq = new Set(), art = new Set();
+    const S = { arte: new Set(), peque: new Set(), hilo: new Set() };
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
-    ((crudo.meta_creativos && crudo.meta_creativos.data) || []).forEach((a) => { if (!a.page_id) return; (esCtaPeq(a) || esPeqTxt(a.campana || camp[a.campana_id]) ? peq : art).add(a.page_id); });
-    ((crudo.numeros && crudo.numeros.data) || []).forEach((n) => { if (!n.fan_page) return; const pr = prodNum(n), k = String(n.fan_page).trim().toLowerCase(); if (pr !== 'arte') peq.add(k); if (pr !== 'peque') art.add(k); });
-    return { peq, art };
+    ((crudo.meta_creativos && crudo.meta_creativos.data) || []).forEach((a) => { if (!a.page_id) return; S[prodCamp(a, a.campana || camp[a.campana_id])].add(a.page_id); });
+    ((crudo.numeros && crudo.numeros.data) || []).forEach((n) => { if (!n.fan_page) return; const pr = prodNum(n), k = String(n.fan_page).trim().toLowerCase(); PRODS_CR.forEach((x) => { if (vaEn(pr, x)) S[x].add(k); }); });
+    return S;
   };
   const filtrarFuente = (id, data, p) => {
     if (!Array.isArray(data)) return data;
-    if (p === 'todos') return id === 'gastos' ? data.map((g) => { const pg = prodGasto(g); return pg === 'arte' ? g : { ...g, concepto: g.concepto + (pg === 'peque' ? ' · Devo' : ' · Compartido') }; }) : data;
-    const quiere = (esPeq) => (p === 'peque' ? esPeq : !esPeq);
+    if (p === 'todos') return id === 'gastos' ? data.map((g) => { const r = repartoGasto(g), ks = Object.keys(r); return ks.length === 1 && ks[0] === 'arte' ? g : { ...g, concepto: g.concepto + ' · ' + nombreReparto(g) }; }) : data;
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     switch (id) {
       case 'meta_rango': case 'meta_hoy': case 'meta_diario': case 'meta_vivo': case 'meta_creativos':
-        return data.filter((r) => quiere(esCtaPeq(r) || esPeqTxt(r.campana || camp[r.campana_id])));
-      case 'meta_campanas': return data.filter((r) => quiere(esCtaPeq(r) || esPeqTxt(r.campana)));
-      case 'meta_conjuntos': return data.filter((r) => quiere(esCtaPeq(r) || esPeqTxt(camp[r.campana_id] || r.conjunto)));
-      case 'meta_wa': return data.filter((r) => quiere(esCtaPeq(r) || (camp[r.campana_id] ? esPeqTxt(camp[r.campana_id]) : esPeqNum(r.whatsapp))));
-      case 'ventas': return data.filter((v) => quiere(esPeqProd(v.producto) || esPeqProd(v.hoja)));
+        return data.filter((r) => prodCamp(r, r.campana || camp[r.campana_id]) === p);
+      case 'meta_campanas': return data.filter((r) => prodCamp(r, r.campana) === p);
+      case 'meta_conjuntos': return data.filter((r) => prodCamp(r, camp[r.campana_id] || r.conjunto) === p);
+      case 'meta_wa': return data.filter((r) => (camp[r.campana_id] ? prodCamp(r, camp[r.campana_id]) : esPeqNum(r.whatsapp) ? 'peque' : 'arte') === p);
+      case 'ventas': return data.filter((v) => { const a = prodDeProd(v.producto); return (a !== 'arte' ? a : prodDeProd(v.hoja)) === p; });
       // Todos los países siempre (la moneda y el prefijo de un país son los mismos en cada producto); primero las filas del producto.
-      // Si se quitaran, las campañas ARG_/MEX_ de Peque caían en «Otro» y sus ventas en ARS/VES se contaban como pesos.
-      case 'paises': return [...data.filter((x) => quiere(esPeqProd(x.producto))), ...data.filter((x) => !quiere(esPeqProd(x.producto)))];
+      case 'paises': return [...data.filter((x) => prodDeProd(x.producto) === p), ...data.filter((x) => prodDeProd(x.producto) !== p)];
       case 'numeros': return data.filter((n) => vaEn(prodNum(n), p));
       case 'meta_paginas': case 'fan_pages': {
-        const { peq, art } = paginasDe();
+        const S = paginasDe();
         // Si en Fan pages elegiste el producto de la página, manda eso
         const elegido = {}; ((crudo.fan_pages && crudo.fan_pages.data) || []).forEach((f) => { const pr = leerProd(f.producto); if (!pr) return; if (f.page_id) elegido['id:' + f.page_id] = pr; if (f.pagina) elegido['n:' + f.pagina.trim().toLowerCase()] = pr; });
         const prElegido = (x) => leerProd(x.producto) || elegido['id:' + x.page_id] || elegido['n:' + String(x.pagina || '').trim().toLowerCase()] || '';
-        const dePeq = (x) => peq.has(String(x.page_id)) || peq.has(String(x.pagina || '').trim().toLowerCase()) || esPeqProd(x.pagina) || esPeqProd(x.nota);
-        const deArte = (x) => art.has(String(x.page_id)) || art.has(String(x.pagina || '').trim().toLowerCase());
-        return data.filter((x) => { const pr = prElegido(x); return pr ? vaEn(pr, p) : p === 'peque' ? dePeq(x) : deArte(x) || !dePeq(x); });
+        const en = (x, k) => S[k].has(String(x.page_id)) || S[k].has(String(x.pagina || '').trim().toLowerCase());
+        const dePeq = (x) => en(x, 'peque') || esPeqProd(x.pagina) || esPeqProd(x.nota);
+        const deHilo = (x) => en(x, 'hilo') || esHiloProd(x.pagina) || esHiloProd(x.nota);
+        return data.filter((x) => { const pr = prElegido(x); if (pr) return vaEn(pr, p); return p === 'peque' ? dePeq(x) : p === 'hilo' ? deHilo(x) : en(x, 'arte') || (!dePeq(x) && !deHilo(x)); });
       }
       case 'gastos': {
-        const k = p === 'peque' ? pctCompartidoPeque() : 100 - pctCompartidoPeque();
         const out = [];
         data.forEach((g) => {
-          const pg = prodGasto(g);
-          if (pg === p) out.push(g);
-          else if (pg === 'compartido' && k > 0) out.push({ ...g, valor: Math.round((g.valor * k) / 100), valor_completo: g.valor, compartido_pct: k, concepto: g.concepto + ' (compartido ' + k + ' %)' });
+          const r = repartoGasto(g), ks = Object.keys(r), k = r[p];
+          if (!k) return;
+          if (ks.length === 1) out.push(g);
+          else out.push({ ...g, valor: Math.round((g.valor * k) / 100), valor_completo: g.valor, compartido_pct: Math.round(k), concepto: g.concepto + ' (' + nombreReparto(g) + ': ' + Math.round(k) + ' %)' });
         });
         return out;
       }
       case 'facturas': case 'facturas_cont': return p === 'arte' ? data : []; // facturas viejas: son de Arte
-      case 'cierres': case 'cierres_paises': return []; // los cierres guardados son de los dos productos juntos
+      case 'cierres': case 'cierres_paises': return []; // los cierres guardados son de todos los productos juntos
       default: return data;
     }
   };
@@ -228,21 +248,21 @@
   let servidorPeque = LS.get('idealab_srv_devo') === '1';
   // La pestaña Devo pide al servidor los creativos de «devo» (pestaña Creativos_Devo, carpeta «IdeaLab · Creativos Devo»).
   // Los de Peque quedan guardados en Creativos_Peque y su carpeta, pero ya no se muestran.
-  const crServ = (p) => (p === 'peque' ? 'devo' : p);
-  const claveCr = (p) => (p === 'peque' ? 'creativos_devo' : 'creativos');
+  const crServ = (p) => (p === 'peque' ? 'devo' : p); // arte, devo o hilo en el servidor
+  const claveCr = (p) => (p === 'arte' ? 'creativos' : 'creativos_' + crServ(p));
   const cargarCreativos = async () => {
     const pr = productoCr;
     if (!estado.creativos || estado.creativos.status !== 'ok' || estado.creativos.producto !== pr) fijar('creativos', { status: 'loading', data: [], producto: pr }); avisar();
     try {
       const r = await enviar({ accion: 'creativos_leer', producto: crServ(pr) });
-      if (pr === 'peque') { if (r.producto !== 'devo') { servidorPeque = false; LS.del('idealab_srv_devo'); throw new Error('sin_servidor_peque'); } servidorPeque = true; LS.set('idealab_srv_devo', '1'); }
+      if (pr !== 'arte') { if (r.producto !== crServ(pr)) { servidorPeque = false; LS.del('idealab_srv_devo'); throw new Error('sin_servidor_peque'); } servidorPeque = true; LS.set('idealab_srv_devo', '1'); }
       if (pr !== productoCr) return; // cambió de pestaña mientras cargaba
       aplicarCreativos(r); estado.creativos.producto = pr; cacheGuardar(claveCr(pr), { values: r.values, paises: r.paises, consecutivos: r.consecutivos, lista_paises: r.lista_paises, rendimiento: r.rendimiento }); if (rolActual() === 'creativos') marcarFresco(); if (rolActual() === 'creativos') document.getElementById('ag-actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); }
     catch (e) { if (pr !== productoCr) return; fijar('creativos', { status: 'error', data: [], producto: pr, message: String(e.message) === 'sin_servidor_peque' ? 'sin_servidor_peque' : /desconocid|unknown|no v[aá]lid|sin_servidor|Clave/i.test(String(e.message)) || e instanceof SyntaxError ? 'sin_servidor' : String(e.message || e) }); }
     avisar();
   };
   const enviarCr = (b) => {
-    if (productoCr === 'peque' && !servidorPeque) return Promise.reject(new Error('Primero hay que publicar en Apps Script el servidor nuevo (Código.gs) para guardar los creativos de Devo aparte.'));
+    if (productoCr !== 'arte' && !servidorPeque) return Promise.reject(new Error('Primero hay que publicar en Apps Script el servidor nuevo (Código.gs) para guardar los creativos de Devo e Hilo aparte.'));
     return enviar({ ...b, producto: crServ(productoCr) });
   };
   window.idealabCreativos = { recargar: cargarCreativos, enviar: enviarCr, producto: () => productoCr };
@@ -256,10 +276,10 @@
       const p = b.dataset.p, sel = vistaProd === 'creativos' ? productoCr : producto;
       b.setAttribute('aria-selected', String(p === sel));
       b.hidden = vistaProd === 'creativos' && p === 'todos';
-      if (p === 'todos') b.lastChild.textContent = vistaProd === 'contabilidad' ? 'Juntos' : 'Ambos';
+      if (p === 'todos') b.lastChild.textContent = 'Global';
     });
-    const np = document.getElementById('n-prod'); if (np && vistaProd === 'numeros' && !np.dataset.editando && ef !== 'todos') np.value = ef === 'peque' ? 'Devo' : 'Arte';
-    const gp = document.getElementById('g-producto'); if (gp && vistaProd === 'contabilidad') gp.value = { arte: 'Arte', peque: 'Devo' }[ef] || '';
+    const np = document.getElementById('n-prod'); if (np && vistaProd === 'numeros' && !np.dataset.editando && ef !== 'todos') np.value = NOM[ef] || 'Arte';
+    if (vistaProd === 'contabilidad' && window.idealabGastoProd) window.idealabGastoProd(ef);
     const bar = document.getElementById('prod-tabs'); if (bar) bar.hidden = !(VISTAS_PROD.includes(vistaProd) || vistaProd === 'creativos');
   };
   const cambiarCreativos = async () => {
@@ -271,7 +291,7 @@
   window.idealabProducto = {
     actual: () => producto, creativos: () => productoCr, efectivo,
     crudo: (id) => (crudo[id] ? crudo[id].data : null),
-    pctCompartido: pctCompartidoPeque, leerProd, prodNum, NOMBRE_PROD,
+    pctCompartido: pctCompartidoPeque, leerProd, prodNum, NOMBRE_PROD, NOM, repartoGasto, nombreReparto,
     elegir: (p) => {
       if (vistaProd === 'creativos') { if (p === 'todos' || p === productoCr) return; productoCr = p; LS.set('idealab_producto_cr', p); pintarProducto(); calcular(); cambiarCreativos(); return; }
       if (!PRODS.includes(p) || p === producto) return; producto = p; LS.set('idealab_producto', p); pintarProducto(); calcular();

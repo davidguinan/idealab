@@ -253,7 +253,7 @@
     const tk = $('takeaway'); tk.replaceChildren();
     // Con un país elegido, la frase de arriba habla solo de ese país; sin país, del total
     const tkf = paisSel ? sel : tot;
-    const tkProd = { arte: 'Arte', peque: 'Devo' }[window.idealabProducto ? window.idealabProducto.efectivo() : ''] || '';
+    const tkProd = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' }[window.idealabProducto ? window.idealabProducto.efectivo() : ''] || '';
     const tkPre = [tkProd, paisSel].filter(Boolean).join(' · ');
     if (okR && tkf && (tkf.gasto > 0 || tkf.ventas_total_cop > 0)) {
       tk.append((tkPre ? tkPre + ': ' : '') + (tkf.ganancia >= 0 ? 'vas en positivo ' : 'vas en pérdida ').replace(/^v/, tkPre ? 'v' : 'V') + rangoTxt + ': utilidad de ');
@@ -853,7 +853,7 @@
   // Pone el título «Producto» en la columna nueva de la hoja (una sola vez por sesión)
   const titulosPuestos = {};
   const ponerTitulo = async (celda, texto) => { if (titulosPuestos[celda]) return; await escribir('update_values', { range: celda, values: [[texto || 'Producto']] }); titulosPuestos[celda] = true; };
-  const valProd = (pr) => ({ arte: 'Arte', peque: 'Devo', ambos: 'Ambos' }[pr] || 'Arte');
+  const valProd = (pr) => ({ arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[pr] || 'Arte');
   let fpFiltro = 'si', mcFiltro = 'act';
   $('fp-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { fpFiltro = b.dataset.f; dibujarPaginas(); } });
   $('mc-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { mcFiltro = b.dataset.f; dibujarMsgCampanas(); } });
@@ -893,7 +893,7 @@
             if (!titulosPuestos['Fan_pages!F1:G1']) { await escribir('update_values', { range: 'Fan_pages!F1:G1', values: [['Pixel ID', 'Pixel']] }); titulosPuestos['Fan_pages!F1:G1'] = true; }
             const idTxt = id ? "'" + id : ''; // como texto: Sheets redondea números de más de 15 dígitos
             if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!F' + f.fila_asig + ':G' + f.fila_asig, values: [[idTxt, nom]] });
-            else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:G1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', { arte: 'Arte', peque: 'Devo', ambos: 'Ambos' }[f.producto_asig] || '', idTxt, nom]] }); }
+            else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:G1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || '', idTxt, nom]] }); }
             const otra = id && usos[id] ? usos[id].filter((n) => n !== f.pagina) : [];
             avisar('px-msg', id ? 'Pixel de ' + f.pagina + ' guardado.' + (otra.length ? ' Ojo: ese pixel también está en ' + otra.join(', ') + '.' : '') : f.pagina + ' quedó sin pixel.', !otra.length);
             dash.refresh('fan_pages');
@@ -917,8 +917,8 @@
           if (c === 'campanas') { td.textContent = f.campanas || '—'; td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; return true; }
           if (c === 'producto_asig') {
             const se = document.createElement('select'); se.className = 'ag-sel fp-pais'; se.setAttribute('aria-label', 'Producto de ' + f.pagina);
-            se.appendChild(new Option('— Elegir —', '')); [['Arte', 'Arte'], ['Devo', 'Devo'], ['Ambos', 'Ambos (Devo/Arte)']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
-            se.value = { arte: 'Arte', peque: 'Devo', ambos: 'Ambos' }[f.producto_asig] || '';
+            se.appendChild(new Option('— Elegir —', '')); [['Arte', 'Arte'], ['Devo', 'Devo'], ['Hilo', 'Hilo'], ['Ambos', 'Todos los productos']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
+            se.value = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || '';
             se.addEventListener('change', async () => {
               se.disabled = true;
               try {
@@ -926,9 +926,9 @@
                 await ponerTitulo('Fan_pages!E1');
                 if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!E' + f.fila_asig, values: [[se.value]] });
                 else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:E1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', se.value]] }); }
-                avisar('fp-msg', f.pagina + (se.value ? ' quedó para ' + (se.value === 'Ambos' ? 'Devo y Arte' : se.value) + '.' : ' quedó sin producto elegido.'), true);
+                avisar('fp-msg', f.pagina + (se.value ? ' quedó para ' + (se.value === 'Ambos' ? 'todos los productos' : se.value) + '.' : ' quedó sin producto elegido.'), true);
                 dash.refresh('fan_pages');
-              } catch (e) { avisar('fp-msg', textoError(e), false); se.disabled = false; se.value = { arte: 'Arte', peque: 'Devo', ambos: 'Ambos' }[f.producto_asig] || ''; }
+              } catch (e) { avisar('fp-msg', textoError(e), false); se.disabled = false; se.value = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || ''; }
             });
             td.appendChild(se); return true;
           }
@@ -940,7 +940,7 @@
             se.addEventListener('change', async () => {
               se.disabled = true;
               try {
-                const fila = [f.page_id, f.pagina, se.value, '', { arte: 'Arte', peque: 'Devo', ambos: 'Ambos' }[f.producto_asig] || ''];
+                const fila = [f.page_id, f.pagina, se.value, '', { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || ''];
                 if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('fp-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); se.disabled = false; return; }
                 if (!f.fila_asig) fpGuardadas[f.page_id] = true;
                 if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!A' + f.fila_asig + ':C' + f.fila_asig, values: [fila.slice(0, 3)] });
@@ -968,11 +968,11 @@
       celda: (td, c, f) => {
         if (c === 'producto') {
           const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Producto de ' + f.codigo);
-          [['Arte', 'Arte'], ['Devo', 'Devo'], ['Ambos', 'Ambos (Devo/Arte)']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
+          [['Arte', 'Arte'], ['Devo', 'Devo'], ['Hilo', 'Hilo'], ['Ambos', 'Todos los productos']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
           const antes = valProd(window.idealabProducto.prodNum(f)); se.value = antes;
           se.addEventListener('change', async () => {
             se.disabled = true;
-            try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'Devo y Arte' : se.value) + '.', true); dash.refresh('numeros'); }
+            try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'todos los productos' : se.value) + '.', true); dash.refresh('numeros'); }
             catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
             se.disabled = false;
           });
@@ -1417,14 +1417,15 @@
         const n = document.createElement('small'); n.textContent = 'Según las campañas hasta el ' + (L.hasta ? Number(L.hasta.slice(8, 10)) + ' ' + MESES[Number(L.hasta.slice(5, 7)) - 1] : 'último día') + '. Toca «✦ Analizar con ONY» en un creativo para ver su mensaje, dolor, solución y público.'; box.appendChild(n);
       }
     }
-    { const pq = window.idealabCreativos && window.idealabCreativos.producto() === 'peque';
-      $('cr-titulo').textContent = pq ? 'Creativos · Devo' : 'Creativos · Arte';
-      $('cr-sub').textContent = 'Sube imágenes y videos de ' + (pq ? 'Devo (devocional artístico para mujeres)' : 'ArteTerapia') + ': cada uno recibe su código consecutivo y queda guardado en Google Drive (carpeta «' + (pq ? 'IdeaLab · Creativos Peque' : 'IdeaLab · Creativos') + '»).'; }
+    { const pr = window.idealabCreativos ? window.idealabCreativos.producto() : 'arte';
+      const info = { arte: ['Arte', 'ArteTerapia', 'IdeaLab · Creativos'], peque: ['Devo', 'Devo (devocional artístico para mujeres)', 'IdeaLab · Creativos Devo'], hilo: ['Hilo', 'Hilo (figuras con hilo)', 'IdeaLab · Creativos Hilo'] }[pr] || ['Arte', 'ArteTerapia', 'IdeaLab · Creativos'];
+      $('cr-titulo').textContent = 'Creativos · ' + info[0];
+      $('cr-sub').textContent = 'Sube imágenes y videos de ' + info[1] + ': cada uno recibe su código consecutivo y queda guardado en Google Drive (carpeta «' + info[2] + '»).'; }
     const se = $('cr-est'); if (se.options.length === 1) CR_ESTADOS.forEach((e) => se.appendChild(new Option(e, e)));
     if (C.status === 'error') {
       nx.replaceChildren(); res.replaceChildren(); grid.replaceChildren();
       const e = document.createElement('p'); e.className = 'ag-note f-aviso';
-      e.textContent = C.message === 'sin_servidor_peque' ? 'Los creativos de Devo se guardan aparte (su propia pestaña, su carpeta en Drive y su propio conteo). Para activarlo hay que publicar en Apps Script el servidor nuevo (Código.gs).' : C.message === 'sin_servidor' ? 'Para subir y ver los creativos hay que publicar en Apps Script la versión nueva del servidor (Código.gs).' : 'No se pudieron cargar los creativos: ' + C.message;
+      e.textContent = C.message === 'sin_servidor_peque' ? 'Los creativos de Devo e Hilo se guardan aparte (su propia pestaña, su carpeta en Drive y su propio conteo). Para activarlo hay que publicar en Apps Script el servidor nuevo (Código.gs).' : C.message === 'sin_servidor' ? 'Para subir y ver los creativos hay que publicar en Apps Script la versión nueva del servidor (Código.gs).' : 'No se pudieron cargar los creativos: ' + C.message;
       grid.appendChild(e); return;
     }
     if (C.status !== 'ok') { grid.replaceChildren(); const e = document.createElement('span'); e.className = 'dash-skeleton'; e.textContent = 'Cargando creativos…'; grid.appendChild(e); return; }
@@ -2057,10 +2058,10 @@
     const t = paisCierre ? filasLP.find((r) => r.periodo === periodoSel && r.pais === paisCierre) || vacia(paisCierre) : tg;
     const fuente = paisCierre ? 'liquidacion_paises' : 'liquidacion';
     const enLocal = (v) => (paisCierre && t.moneda && t.moneda !== 'COP' && t.tasa ? ' · ' + fLocal(v / t.tasa, t.moneda) : '');
-    const prodEf = window.idealabProducto ? window.idealabProducto.efectivo() : 'todos', prodNom = { arte: 'Arte', peque: 'Devo' }[prodEf];
+    const prodEf = window.idealabProducto ? window.idealabProducto.efectivo() : 'todos', prodNom = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' }[prodEf];
     $('liq-titulo').textContent = (paisCierre ? 'Cierre de ' + paisCierre : 'Cierre global') + (prodNom ? ' · ' + prodNom : '');
     { const k = window.idealabProducto ? window.idealabProducto.pctCompartido() : 50, kp = prodEf === 'peque' ? k : 100 - k;
-      $('liq-prod-aviso').textContent = prodNom ? 'Solo ' + prodNom + ': sus ventas, su pauta (campañas ' + (prodEf === 'peque' ? 'de la cuenta PEQUE o con PEQ en el nombre' : 'sin PEQ en el nombre') + ') y sus propios gastos. El cierre oficial, los comprobantes, los avances y la meta se manejan en «Juntos».' : ''; }
+      $('liq-prod-aviso').textContent = prodNom ? 'Solo ' + prodNom + ': sus ventas, su pauta (campañas ' + ({ peque: 'con DEVO o PEQ en el nombre, o de la cuenta PEQUE', hilo: 'con HILO en el nombre', arte: 'sin DEVO, PEQ ni HILO en el nombre' }[prodEf]) + ') y su parte de los gastos (un gasto de varios productos se reparte en partes iguales). El cierre oficial, los comprobantes, los avances y la meta se manejan en «Global».' : ''; }
     $('liq-nota').textContent = 'Del ' + fLarga(tg.desde) + ' al ' + fLarga(tg.hasta) + (tg.completo ? '.' : ' — en curso, cifras parciales.') + (tg.parcial ? ' La pauta día a día solo está desde el ' + fLarga(tg.datos_desde) + '.' : '') + (paisCierre ? ' Incluye solo los gastos cargados a ' + paisCierre + '; los gastos «General» van al cierre global.' : '');
     document.querySelectorAll('[data-l]').forEach((el) => { el.dataset.source = fuente; el.dataset.where = 'clave=' + enc(t.clave); el.textContent = fmt(el.dataset.l, t[el.dataset.l]); if (el.dataset.l === 'utilidad_total') el.className = 'v ' + (t.utilidad_total >= 0 ? 'ag-pos' : 'ag-neg'); });
     $('liq-rent').textContent = 'Rentabilidad sobre pauta: ' + fmt('rentabilidad', t.rentabilidad) + ' · ROAS ' + fmt('roas', t.roas) + enLocal(t.utilidad_total);
@@ -2127,11 +2128,11 @@
       celda: (td, c, f) => { if (/_local$/.test(c)) { td.textContent = fLocal(f[c], f.moneda); if (c === 'utilidad_local') td.className = 'num ' + (f[c] > 0 ? 'ag-pos' : f[c] < 0 ? 'ag-neg' : ''); return true; } return false; },
     });
     const rc = $('recibos'); rc.replaceChildren();
-    // Los comprobantes son del cierre oficial (Arte + Peque juntos): en las pestañas Arte o Devo no se generan,
+    // Los comprobantes son del cierre oficial (todos los productos juntos): en las pestañas Arte o Devo no se generan,
     // para que el PDF nunca salga con la utilidad de un solo producto
     if (prodNom) {
-      const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Los comprobantes se generan con el cierre completo del país (Arte + Devo). ';
-      const bj = document.createElement('button'); bj.type = 'button'; bj.className = 'ag-btn'; bj.textContent = 'Ir a «Juntos»'; bj.addEventListener('click', () => window.idealabProducto && window.idealabProducto.elegir('todos'));
+      const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Los comprobantes se generan con el cierre completo del país (todos los productos). ';
+      const bj = document.createElement('button'); bj.type = 'button'; bj.className = 'ag-btn'; bj.textContent = 'Ir a «Global»'; bj.addEventListener('click', () => window.idealabProducto && window.idealabProducto.elegir('todos'));
       e.appendChild(bj); rc.appendChild(e);
     }
     (prodNom ? [] : filasP).filter((r) => r.ventas_n || r.pauta_iva || r.gastos).forEach((r) => {
@@ -2301,16 +2302,16 @@
     else txtG.textContent = 'Quincena en curso: usa los porcentajes actuales de Configuración. Cuando termine, revísala y guárdala.';
     lg.appendChild(txtG);
     { const cz = window.idealabColchonTasa ? window.idealabColchonTasa() : 0; const sc = document.createElement('small'); sc.className = 'liq-colchon'; sc.textContent = ' Tasas: ' + (cz > 0 ? 'con colchón de ' + String(cz).replace('.', ',') + ' %' : 'reales, sin colchón') + ' (fila «Colchón tasa» de Config).'; lg.appendChild(sc); }
-    // Un cierre guardado queda bloqueado (consultar quincenas pasadas nunca cambia sus montos) y solo se guarda desde «Juntos» → Global.
+    // Un cierre guardado queda bloqueado (consultar quincenas pasadas nunca cambia sus montos) y solo se guarda desde «Global» → Global (todos los países).
     const esJuntosGlobal = prodEf === 'todos' && !paisCierre;
     if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && !esJuntosGlobal) {
-      const avG = document.createElement('small'); avG.textContent = ' Para guardar el cierre ve a «Juntos» y «Global (todos los países)».'; lg.appendChild(avG);
+      const avG = document.createElement('small'); avG.textContent = ' Para guardar el cierre ve a la pestaña «Global» y «Global (todos los países)».'; lg.appendChild(avG);
     }
     if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && esJuntosGlobal) {
       const bG = document.createElement('button'); bG.type = 'button'; bG.className = 'ag-btn pri'; bG.textContent = 'Guardar este cierre';
       const msgG = document.createElement('small');
       bG.addEventListener('click', async () => {
-        if ((window.idealabProducto ? window.idealabProducto.efectivo() : 'todos') !== 'todos' || paisCierre) { msgG.textContent = 'El cierre solo se guarda desde «Juntos» → Global.'; return; }
+        if ((window.idealabProducto ? window.idealabProducto.efectivo() : 'todos') !== 'todos' || paisCierre) { msgG.textContent = 'El cierre solo se guarda desde «Global» → Global (todos los países).'; return; }
         const rev = revisarCierre(tg.calculado || tg, filasLP.filter((r) => r.periodo === tg.periodo).map((r) => r.calculado || r));
         if (rev.bloquea.length) { msgG.textContent = '⛔ Aún no se puede guardar: ' + rev.bloquea.join(' · ') + '.'; return; }
         if (bG.dataset.seguro !== '1') { bG.dataset.seguro = '1'; bG.textContent = '¿Guardar y bloquear este cierre? Toca otra vez'; msgG.textContent = rev.revisar.length ? '⚠ Antes de guardar revisa: ' + rev.revisar.join(' · ') + '.' : '✓ Datos completos y al día' + (window.idealabUltimosDatos && window.idealabUltimosDatos.sello ? ' (#' + window.idealabUltimosDatos.sello + ')' : '') + '.'; setTimeout(() => { bG.dataset.seguro = ''; bG.textContent = 'Guardar este cierre'; }, rev.revisar.length ? 20000 : 6000); return; }
@@ -2497,6 +2498,17 @@
     $('c-trab-l').firstChild.textContent = trabs.length ? 'Trabajadores (suma de la lista de abajo)' : 'Trabajadoras (% utilidad total)';
   }
 
+  // ---------- Producto del gasto: uno, varios o los tres (se reparte en partes iguales entre los elegidos) ----------
+  let gProds = [];
+  const pintarProdGasto = () => {
+    const c = $('g-producto'); if (!c) return; c.replaceChildren();
+    const mk = (txt, activo, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = txt; b.setAttribute('aria-pressed', String(activo)); b.addEventListener('click', fn); c.appendChild(b); };
+    [['arte', 'Arte'], ['peque', 'Devo'], ['hilo', 'Hilo']].forEach(([k, n]) => mk(n, gProds.includes(k), () => { gProds = gProds.includes(k) ? gProds.filter((x) => x !== k) : [...gProds, k].sort((a, b) => ['arte', 'peque', 'hilo'].indexOf(a) - ['arte', 'peque', 'hilo'].indexOf(b)); pintarProdGasto(); }));
+    mk('Los tres', gProds.length === 3, () => { gProds = ['arte', 'peque', 'hilo']; pintarProdGasto(); });
+  };
+  window.idealabGastoProd = (ef) => { gProds = ef && ef !== 'todos' ? [ef] : []; pintarProdGasto(); };
+  pintarProdGasto();
+
   // ---------- Reparto de un gasto entre países ----------
   let gPaisesLista = [], gSel = [], gPct = {};
   let gExp = null, gPagoEd = null;
@@ -2572,8 +2584,8 @@
     if ($('g-moneda').value === 'USD' && !(usd > 0 && tasaU > 0)) { avisar('g-msg', 'Pon el valor en dólares y la tasa del dólar.', false); return; }
     const notaUsd = usd ? 'USD ' + dec.format(usd) + ' × ' + num.format(tasaU) : '';
     let filasG;
-    const prodG = $('g-producto').value;
-    if (!prodG) { avisar('g-msg', 'Elige de qué producto es la factura: Arte o Devo. Cada uno lleva sus propios gastos.', false); return; }
+    const prodG = gProds.map((k) => ({ arte: 'Arte', peque: 'Devo', hilo: 'Hilo' }[k])).join('+');
+    if (!prodG) { avisar('g-msg', 'Elige de qué producto es el gasto: Arte, Devo, Hilo o varios (se reparte en partes iguales).', false); return; }
     if (!gSel.length) filasG = [[fecha, concepto, '', valor, quien, notaUsd || 'desde el dashboard', 'General', pagado ? 'Pagado' : 'Pendiente', fpago, prodG]];
     else {
       const pc = pctsDe();
@@ -2702,7 +2714,7 @@
   let nCamps = new Set();
   const limpiarNum = () => {
     enEdicion = null; nCamps = new Set(); delete $('n-prod').dataset.editando;
-    { const ef = window.idealabProducto.efectivo(); $('n-prod').value = ef === 'peque' ? 'Devo' : 'Arte'; }
+    { const ef = window.idealabProducto.efectivo(); $('n-prod').value = { peque: 'Devo', hilo: 'Hilo' }[ef] || 'Arte'; }
     ['n-numero', 'n-celular', 'n-pais', 'n-portafolio', 'n-nota'].forEach((id) => { $(id).value = ''; });
     $('n-estado').value = 'CALENTAMIENTO'; $('n-inicio').value = HOY; $('n-codigo').value = siguienteCodigo(); $('n-operador').value = '';
     document.querySelectorAll('.n-ed').forEach((l) => { l.hidden = true; });
