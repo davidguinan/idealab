@@ -1403,6 +1403,79 @@
     }
     fm.appendChild(bot); cont.appendChild(fm);
   }
+  // ---------- Histórico de creativos: cuántos se subieron y cuántos se pusieron a pautar por quincena o por mes ----------
+  // «Se pautó» = el primer día que salió en un país (lo que se registró con «+ País» o lo que muestran las campañas), dentro del periodo.
+  let crhPlay = null;
+  const CR_PROD_NOM = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' };
+  const crhPeriodos = (tipo) => {
+    const out = []; let y = Number(HOY.slice(0, 4)), m = Number(HOY.slice(5, 7)), d = Number(HOY.slice(8, 10));
+    const ult = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate(), f = (yy, mm, dd) => yy + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+    if (tipo === 'm') { for (let k = 0; k < 8; k++) { out.push({ desde: f(y, m, 1), hasta: f(y, m, ult(y, m)), nom: MESES[m - 1] + ' ' + y }); m--; if (!m) { m = 12; y--; } } return out; }
+    let q = d <= 15 ? 1 : 2;
+    for (let k = 0; k < 12; k++) {
+      out.push(q === 1 ? { desde: f(y, m, 1), hasta: f(y, m, 15), nom: '1–15 ' + MESES[m - 1] + ' ' + y } : { desde: f(y, m, 16), hasta: f(y, m, ult(y, m)), nom: '16–' + ult(y, m) + ' ' + MESES[m - 1] + ' ' + y });
+      if (q === 2) q = 1; else { q = 2; m--; if (!m) { m = 12; y--; } }
+    }
+    return out;
+  };
+  const crhPaises = (c) => {
+    const m = {};
+    const pon = (pais, f) => { if (pais && f && (!m[pais] || f < m[pais])) m[pais] = f; };
+    (c.paises || []).forEach((p) => pon(p.pais, p.inicio));
+    ((c.rendimiento && c.rendimiento.paises) || []).forEach((p) => pon(p.pais, p.inicio));
+    return m;
+  };
+  const crhF = (f) => Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1];
+  function dibujarHistoricoCr(lista, pr) {
+    const tipo = $('crh-tipo').value || 'q', sel = $('crh-per'), pers = crhPeriodos(tipo);
+    const firma = tipo + HOY;
+    if (sel.dataset.firma !== firma) { const v = sel.value; sel.replaceChildren(...pers.map((x, i) => new Option(x.nom + (i === 0 ? ' (actual)' : ''), x.desde + '|' + x.hasta))); sel.value = pers.some((x) => x.desde + '|' + x.hasta === v) ? v : pers[0].desde + '|' + pers[0].hasta; sel.dataset.firma = firma; }
+    const [desde, hasta] = sel.value.split('|'), per = pers.find((x) => x.desde === desde) || pers[0];
+    const dentro = (f) => f && f >= desde && f <= hasta;
+    const subidos = lista.filter((c) => dentro(String(c.subido || '').slice(0, 10)));
+    const pautados = lista.map((c) => { const m = crhPaises(c); const ps = Object.keys(m).filter((p) => dentro(m[p])).sort((a, b) => m[a].localeCompare(m[b])); return ps.length ? { c, ps: ps.map((p) => ({ pais: p, f: m[p] })) } : null; }).filter(Boolean)
+      .sort((a, b) => a.ps[0].f.localeCompare(b.ps[0].f));
+    const res = $('crh-res'), grid = $('crh-grid'); res.replaceChildren(); grid.replaceChildren();
+    const cods = (arr) => arr.map((x) => (pr === 'todos' ? CR_PROD_NOM[x.producto] + ' ' : '') + x.codigo).join(', ');
+    const rango = per.nom.replace(/ \d{4}$/, '');
+    const l1 = document.createElement('p'); l1.className = 'crh-l';
+    const b1 = document.createElement('b'); b1.textContent = 'Se pautaron ' + num.format(pautados.length) + (pautados.length === 1 ? ' creativo' : ' creativos') + ' (' + rango + ')';
+    l1.append(b1, document.createTextNode(pautados.length ? ': ' + cods(pautados.map((x) => x.c)) : '.'));
+    const l2 = document.createElement('p'); l2.className = 'crh-l2';
+    l2.textContent = 'Se subieron ' + num.format(subidos.length) + (subidos.length === 1 ? ' creativo' : ' creativos') + (subidos.length ? ': ' + cods(subidos) : '') + '.';
+    res.append(l1, l2);
+    if (pr === 'todos') {
+      const k = document.createElement('div'); k.className = 'crh-prods';
+      ['arte', 'peque', 'hilo'].forEach((p) => { const d = document.createElement('span'); d.className = 'crh-chip p-' + p; d.textContent = CR_PROD_NOM[p] + ': ' + num.format(pautados.filter((x) => x.c.producto === p).length) + ' a pautar · ' + num.format(subidos.filter((x) => x.producto === p).length) + ' subidos'; k.appendChild(d); });
+      res.appendChild(k);
+    }
+    if (!pautados.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún creativo salió a pautar en este periodo.'; grid.appendChild(e); return; }
+    pautados.forEach(({ c, ps }) => {
+      const key = (c.producto || pr) + '|' + c.codigo;
+      const card = document.createElement('article'); card.className = 'crh-card';
+      const th = document.createElement('div'); th.className = 'crh-th';
+      if (crhPlay === key && c.id && c.tipo === 'Video') {
+        const f = document.createElement('iframe'); f.src = 'https://drive.google.com/file/d/' + encodeURIComponent(c.id) + '/preview'; f.allow = 'autoplay; fullscreen'; f.allowFullscreen = true; f.title = c.codigo; th.appendChild(f);
+      } else {
+        const url = crMiniatura(c);
+        if (url) { const im = document.createElement('img'); im.loading = 'lazy'; im.alt = c.codigo; im.referrerPolicy = 'no-referrer'; im.src = url; im.onerror = () => im.remove(); th.appendChild(im); }
+        if (c.id) { const ic = document.createElement('span'); ic.className = 'cr-ic' + (c.tipo === 'Video' ? ' vid' : ''); ic.textContent = c.tipo === 'Video' ? '▶' : '⤢'; th.appendChild(ic); th.classList.add('click'); th.title = c.tipo === 'Video' ? 'Reproducir ' + c.codigo : 'Ver ' + c.codigo + ' en grande'; th.addEventListener('click', () => { if (c.tipo === 'Video') { crhPlay = key; dibujarHistoricoCr(lista, pr); } else crVisor(c); }); }
+      }
+      card.appendChild(th);
+      const bd = document.createElement('div'); bd.className = 'crh-bd';
+      const t = document.createElement('div'); t.className = 'crh-t';
+      const cb = document.createElement('b'); cb.textContent = c.codigo; t.appendChild(cb);
+      if (pr === 'todos') { const pc = document.createElement('span'); pc.className = 'crh-chip p-' + c.producto; pc.textContent = CR_PROD_NOM[c.producto]; t.appendChild(pc); }
+      bd.appendChild(t);
+      if (c.por) { const q = document.createElement('small'); q.textContent = 'Subido por ' + c.por; bd.appendChild(q); }
+      const en = document.createElement('small'); en.className = 'crh-enf'; en.textContent = '🎯 ' + (c.enfoque || 'sin enfoque'); bd.appendChild(en);
+      const pl = document.createElement('div'); pl.className = 'crh-ps';
+      ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + crhF(p.f); pl.appendChild(x); });
+      bd.appendChild(pl);
+      card.appendChild(bd); grid.appendChild(card);
+    });
+  }
+  ['crh-tipo', 'crh-per'].forEach((id) => $(id).addEventListener('change', () => { if (id === 'crh-tipo') $('crh-per').dataset.firma = ''; crhPlay = null; try { const C = dash.data('creativos'); if (C.status === 'ok') dibujarHistoricoCr(C.data, window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'); } catch (e) { console.error(e); } }));
   function dibujarCreativos() {
     const C = dash.data('creativos'), grid = $('cr-grid'), res = $('cr-res'), nx = $('cr-next');
     {
@@ -1419,7 +1492,9 @@
     }
     { const pr = window.idealabCreativos ? window.idealabCreativos.producto() : 'arte';
       const info = { arte: ['Arte', 'ArteTerapia', 'IdeaLab · Creativos'], peque: ['Devo', 'Devo (devocional artístico para mujeres)', 'IdeaLab · Creativos Devo'], hilo: ['Hilo', 'Hilo (figuras con hilo)', 'IdeaLab · Creativos Hilo'] }[pr] || ['Arte', 'ArteTerapia', 'IdeaLab · Creativos'];
-      $('cr-titulo').textContent = 'Creativos · ' + info[0];
+      $('cr-titulo').textContent = 'Creativos · ' + (pr === 'todos' ? 'Global' : info[0]);
+      // En Global solo se consulta el histórico de los tres productos juntos
+      $('cr-subir-card').hidden = pr === 'todos'; $('cr-bib-card').hidden = pr === 'todos';
       $('cr-sub').textContent = 'Sube imágenes y videos de ' + info[1] + ': cada uno recibe su código consecutivo y queda guardado en Google Drive (carpeta «' + info[2] + '»).'; }
     const se = $('cr-est'); if (se.options.length === 1) CR_ESTADOS.forEach((e) => se.appendChild(new Option(e, e)));
     if (C.status === 'error') {
@@ -1430,6 +1505,7 @@
     }
     if (C.status !== 'ok') { grid.replaceChildren(); const e = document.createElement('span'); e.className = 'dash-skeleton'; e.textContent = 'Cargando creativos…'; grid.appendChild(e); return; }
     const todos = C.data.map((c) => ({ ...c, estado: crEstado(c) }));
+    { const prH = window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'; try { dibujarHistoricoCr(todos, prH); } catch (e) { console.error('histórico', e); } if (prH === 'todos') return; }
     const meta = window.idealabCrMeta || {};
     nx.replaceChildren();
     [['Imágenes', meta.consecutivos && meta.consecutivos.IMG], ['Videos', meta.consecutivos && meta.consecutivos.VD]].forEach(([l, k]) => {

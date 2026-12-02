@@ -37,7 +37,7 @@
   const PRODS = ['todos', 'arte', 'peque', 'hilo'];
   const PRODS_CR = ['arte', 'peque', 'hilo'];
   let producto = PRODS.includes(LS.get('idealab_producto')) ? LS.get('idealab_producto') : 'todos';
-  let productoCr = PRODS_CR.includes(LS.get('idealab_producto_cr')) ? LS.get('idealab_producto_cr') : 'arte';
+  let productoCr = ['todos', ...PRODS_CR].includes(LS.get('idealab_producto_cr')) ? LS.get('idealab_producto_cr') : 'arte'; // en Creativos, «todos» = Global
   let vistaProd = 'inicio';
   // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto»
   const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'contabilidad'];
@@ -254,6 +254,19 @@
     const pr = productoCr;
     if (!estado.creativos || estado.creativos.status !== 'ok' || estado.creativos.producto !== pr) fijar('creativos', { status: 'loading', data: [], producto: pr }); avisar();
     try {
+      // Global: las tres bibliotecas juntas, cada creativo marcado con su producto (solo para ver; no se sube ni se edita aquí)
+      if (pr === 'todos') {
+        const rs = await Promise.all(PRODS_CR.map((p) => enviar({ accion: 'creativos_leer', producto: crServ(p) }).then((r) => ({ p, r })).catch(() => ({ p, r: null }))));
+        if (pr !== productoCr) return;
+        const data = [];
+        rs.forEach(({ p, r }) => {
+          if (!r || !Array.isArray(r.values) || (p !== 'arte' && r.producto !== crServ(p))) return;
+          const porCod = {}; ((r.rendimiento && r.rendimiento.creativos) || []).forEach((x) => { porCod[x.codigo] = x; });
+          leerCreativos(r.values, r.paises).forEach((c) => data.push({ ...c, producto: p, rendimiento: porCod[c.codigo] || null }));
+        });
+        window.idealabCrMeta = { consecutivos: null, lista_paises: [] }; window.idealabCrRend = null;
+        fijar('creativos', { status: 'ok', data, producto: 'todos' }); avisar(); return;
+      }
       const r = await enviar({ accion: 'creativos_leer', producto: crServ(pr) });
       if (pr !== 'arte') { if (r.producto !== crServ(pr)) { servidorPeque = false; LS.del('idealab_srv_devo'); throw new Error('sin_servidor_peque'); } servidorPeque = true; LS.set('idealab_srv_devo', '1'); }
       if (pr !== productoCr) return; // cambió de pestaña mientras cargaba
@@ -262,6 +275,7 @@
     avisar();
   };
   const enviarCr = (b) => {
+    if (productoCr === 'todos') return Promise.reject(new Error('En «Global» solo se consulta: elige Arte, Devo o Hilo para subir o editar.'));
     if (productoCr !== 'arte' && !servidorPeque) return Promise.reject(new Error('Primero hay que publicar en Apps Script el servidor nuevo (Código.gs) para guardar los creativos de Devo e Hilo aparte.'));
     return enviar({ ...b, producto: crServ(productoCr) });
   };
@@ -275,7 +289,7 @@
     document.querySelectorAll('#prod-tabs [data-p]').forEach((b) => {
       const p = b.dataset.p, sel = vistaProd === 'creativos' ? productoCr : producto;
       b.setAttribute('aria-selected', String(p === sel));
-      b.hidden = vistaProd === 'creativos' && p === 'todos';
+      b.hidden = false;
       if (p === 'todos') b.lastChild.textContent = 'Global';
     });
     const np = document.getElementById('n-prod'); if (np && vistaProd === 'numeros' && !np.dataset.editando && ef !== 'todos') np.value = NOM[ef] || 'Arte';
@@ -293,7 +307,7 @@
     crudo: (id) => (crudo[id] ? crudo[id].data : null),
     pctCompartido: pctCompartidoPeque, leerProd, prodNum, NOMBRE_PROD, NOM, repartoGasto, nombreReparto,
     elegir: (p) => {
-      if (vistaProd === 'creativos') { if (p === 'todos' || p === productoCr) return; productoCr = p; LS.set('idealab_producto_cr', p); pintarProducto(); calcular(); cambiarCreativos(); return; }
+      if (vistaProd === 'creativos') { if (!['todos', ...PRODS_CR].includes(p) || p === productoCr) return; productoCr = p; LS.set('idealab_producto_cr', p); pintarProducto(); calcular(); cambiarCreativos(); return; }
       if (!PRODS.includes(p) || p === producto) return; producto = p; LS.set('idealab_producto', p); pintarProducto(); calcular();
     },
     vista: (v) => { const antes = efectivo(); vistaProd = v; pintarProducto(); if (efectivo() !== antes) calcular(); if (v === 'creativos' && estado.creativos && estado.creativos.status !== 'loading' && (estado.creativos.producto || 'arte') !== productoCr) cambiarCreativos(); },

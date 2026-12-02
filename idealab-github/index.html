@@ -76,7 +76,6 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <button type="button" data-v="numeros"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>Números</button>
       <button type="button" data-v="creativos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6M15 9h.01"/></svg>Creativos</button>
       <button type="button" data-v="contabilidad"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M21 7v5M21 7h-5"/></svg>Contabilidad</button>
-      <button type="button" data-v="producto"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Producto</button>
       <button type="button" id="nav-ony" aria-controls="ony-panel" title="Consultar a ONY, tu asistente"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>Ony</button>
       <button type="button" data-v="notas"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Mis notas</button>
       <button type="button" data-v="boda"><svg viewBox="0 0 24 24"><circle cx="9" cy="14" r="5"/><circle cx="15" cy="14" r="5"/><path d="M10 4h4l-2 3z"/></svg>Boda</button>
@@ -228,7 +227,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
 
     <!-- CREATIVOS -->
     <section class="ag-vista" id="creativos" data-vista="creativos" hidden>
-      <div class="ag-card">
+      <div class="ag-card" id="cr-subir-card">
         <p class="cr-hola" data-hola="" id="cr-hola"></p>
         <div class="ag-top"><div><h2 id="cr-titulo">Creativos</h2><p class="ag-note" id="cr-sub">Sube imágenes y videos: cada uno recibe su código consecutivo y queda guardado en Google Drive (carpeta «IdeaLab · Creativos»).</p></div>
           <div class="cr-next" id="cr-next" data-source="creativos"></div></div>
@@ -242,7 +241,13 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <div class="cr-quien" id="cr-quien">Quién sube: <span class="ag-chips" id="cr-quien-b"><button type="button" class="ag-btn" data-q="Anthony Guiñan">Anthony Guiñan</button><button type="button" class="ag-btn" data-q="Alejandra Acosta">Alejandra Acosta</button></span></div>
         <div class="cr-cola" id="cr-cola"></div>
       </div>
-      <div class="ag-card" style="margin-top:14px">
+      <div class="ag-card" style="margin-top:14px" id="crh-card">
+        <div class="ag-top"><div><h2>Histórico</h2><p class="ag-note" id="crh-sub">Creativos que se subieron y que se pusieron a pautar en el periodo.</p></div>
+          <div class="ag-chips"><select class="ag-sel" id="crh-tipo" aria-label="Periodo"><option value="q">Por quincena</option><option value="m">Por mes</option></select><select class="ag-sel" id="crh-per" aria-label="Cuál"></select></div></div>
+        <div class="crh-res" id="crh-res"></div>
+        <div class="crh-grid" id="crh-grid"></div>
+      </div>
+      <div class="ag-card" style="margin-top:14px" id="cr-bib-card">
         <div class="ag-top"><div><h2>Biblioteca</h2><p class="ag-note" id="cr-nota">Toca «Editar» para poner el estado y las fechas de cada creativo.</p></div>
           <div class="ag-chips"><select class="ag-sel" id="cr-tipo" aria-label="Tipo"><option value="">Imágenes y videos</option><option value="Imagen">Solo imágenes</option><option value="Video">Solo videos</option></select><select class="ag-sel" id="cr-est" aria-label="Estado"><option value="">Todos los estados</option></select><select class="ag-sel" id="cr-pais" aria-label="País"><option value="">Todos los países</option></select><select class="ag-sel" id="cr-por" aria-label="Subido por"><option value="">Todas las personas</option></select><select class="ag-sel" id="cr-enf" aria-label="Enfoque"><option value="">Todos los enfoques</option></select><input class="ag-in" id="cr-buscar" placeholder="Buscar IMG12, VD3, enfoque…" aria-label="Buscar"></div></div>
         <div class="cr-res" id="cr-res"></div>
