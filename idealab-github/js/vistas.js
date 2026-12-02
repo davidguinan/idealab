@@ -1418,11 +1418,18 @@
     }
     return out;
   };
+  // Por país: desde cuándo y hasta cuándo se pautó (fin vacío = sigue pautando). Junta lo registrado a mano y lo de las campañas.
   const crhPaises = (c) => {
     const m = {};
-    const pon = (pais, f) => { if (pais && f && (!m[pais] || f < m[pais])) m[pais] = f; };
-    (c.paises || []).forEach((p) => pon(p.pais, p.inicio));
-    ((c.rendimiento && c.rendimiento.paises) || []).forEach((p) => pon(p.pais, p.inicio));
+    const pon = (pais, ini, fin, sigue) => {
+      if (!pais || !ini) return;
+      const x = m[pais] || (m[pais] = { inicio: ini, fin: '', sigue: false, fins: [] });
+      if (ini < x.inicio) x.inicio = ini;
+      if (sigue) x.sigue = true; else if (fin) x.fins.push(fin);
+    };
+    (c.paises || []).forEach((p) => pon(p.pais, p.inicio, p.fin, !p.fin));
+    ((c.rendimiento && c.rendimiento.paises) || []).forEach((p) => pon(p.pais, p.inicio, p.ultimo || '', !!p.pautando));
+    Object.values(m).forEach((x) => { x.fin = x.sigue ? '' : x.fins.sort().slice(-1)[0] || ''; });
     return m;
   };
   const crhF = (f) => Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1];
@@ -1433,14 +1440,16 @@
     const [desde, hasta] = sel.value.split('|'), per = pers.find((x) => x.desde === desde) || pers[0];
     const dentro = (f) => f && f >= desde && f <= hasta;
     const subidos = lista.filter((c) => dentro(String(c.subido || '').slice(0, 10)));
-    const pautados = lista.map((c) => { const m = crhPaises(c); const ps = Object.keys(m).filter((p) => dentro(m[p])).sort((a, b) => m[a].localeCompare(m[b])); return ps.length ? { c, ps: ps.map((p) => ({ pais: p, f: m[p] })) } : null; }).filter(Boolean)
+    // Cuenta si estuvo pautando en algún día del periodo (empezó antes y sigue, o empezó/murió dentro)
+    const pautados = lista.map((c) => { const m = crhPaises(c); const ps = Object.keys(m).filter((p) => m[p].inicio <= hasta && (m[p].fin || HOY) >= desde).sort((a, b) => m[a].inicio.localeCompare(m[b].inicio)); return ps.length ? { c, ps: ps.map((p) => ({ pais: p, f: m[p].inicio, fin: m[p].fin, nuevo: m[p].inicio >= desde })) } : null; }).filter(Boolean)
       .sort((a, b) => a.ps[0].f.localeCompare(b.ps[0].f));
     const res = $('crh-res'), grid = $('crh-grid'); res.replaceChildren(); grid.replaceChildren();
     const cods = (arr) => arr.map((x) => (pr === 'todos' ? CR_PROD_NOM[x.producto] + ' ' : '') + x.codigo).join(', ');
     const rango = per.nom.replace(/ \d{4}$/, '');
     const l1 = document.createElement('p'); l1.className = 'crh-l';
     const b1 = document.createElement('b'); b1.textContent = 'Se pautaron ' + num.format(pautados.length) + (pautados.length === 1 ? ' creativo' : ' creativos') + ' (' + rango + ')';
-    l1.append(b1, document.createTextNode(pautados.length ? ': ' + cods(pautados.map((x) => x.c)) : '.'));
+    const nuevos = pautados.filter((x) => x.ps.some((p) => p.nuevo)).length;
+    l1.append(b1, document.createTextNode(pautados.length ? ': ' + cods(pautados.map((x) => x.c)) + ' — ' + num.format(nuevos) + (nuevos === 1 ? ' empezó' : ' empezaron') + ' en este periodo y ' + num.format(pautados.length - nuevos) + ' ' + (pautados.length - nuevos === 1 ? 'venía' : 'venían') + ' pautando de antes.' : '.'));
     const l2 = document.createElement('p'); l2.className = 'crh-l2';
     l2.textContent = 'Se subieron ' + num.format(subidos.length) + (subidos.length === 1 ? ' creativo' : ' creativos') + (subidos.length ? ': ' + cods(subidos) : '') + '.';
     res.append(l1, l2);
@@ -1470,7 +1479,10 @@
       if (c.por) { const q = document.createElement('small'); q.textContent = 'Subido por ' + c.por; bd.appendChild(q); }
       const en = document.createElement('small'); en.className = 'crh-enf'; en.textContent = '🎯 ' + (c.enfoque || 'sin enfoque'); bd.appendChild(en);
       const pl = document.createElement('div'); pl.className = 'crh-ps';
-      ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + crhF(p.f); pl.appendChild(x); });
+      ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + crhF(p.f) + ' – ' + (p.fin ? crhF(p.fin) : 'sigue'); if (!p.fin) x.className = 'vivo'; pl.appendChild(x); });
+      // Días que pautó dentro de este periodo (ej. «del 1 al 5» si murió el 5)
+      { const ini = ps.map((p) => (p.f > desde ? p.f : desde)).sort()[0], fins = ps.map((p) => { const f = p.fin || HOY; return f < hasta ? f : hasta; }).sort(), fin = fins[fins.length - 1];
+        const dd = document.createElement('small'); dd.textContent = 'En este periodo: del ' + crhF(ini) + ' al ' + crhF(fin) + (ps.some((p) => !p.fin) && fin >= HOY ? ' (sigue)' : ''); bd.appendChild(dd); }
       bd.appendChild(pl);
       card.appendChild(bd); grid.appendChild(card);
     });
