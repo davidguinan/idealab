@@ -225,22 +225,25 @@
   };
   const aplicarCreativos = (r) => { const vals = r && Array.isArray(r.values) ? r.values : null; if (!vals) throw new Error('sin_servidor'); window.idealabCrMeta = { consecutivos: r.consecutivos || null, lista_paises: r.lista_paises || [] }; const rend = r.rendimiento && Array.isArray(r.rendimiento.creativos) ? r.rendimiento : null; window.idealabCrRend = rend; const porCod = {}; (rend ? rend.creativos : []).forEach((x) => { porCod[x.codigo] = x; }); fijar('creativos', { status: 'ok', data: leerCreativos(vals, r.paises).map((c) => ({ ...c, rendimiento: porCod[c.codigo] || null })) }); avisar(); };
   // Creativos: Arte y Peque tienen cada uno su propia pestaña en la hoja, su carpeta en Drive y su conteo (IMG1, VD1…)
-  let servidorPeque = LS.get('idealab_srv_peque') === '1';
-  const claveCr = (p) => (p === 'peque' ? 'creativos_peque' : 'creativos');
+  let servidorPeque = LS.get('idealab_srv_devo') === '1';
+  // La pestaña Devo pide al servidor los creativos de «devo» (pestaña Creativos_Devo, carpeta «IdeaLab · Creativos Devo»).
+  // Los de Peque quedan guardados en Creativos_Peque y su carpeta, pero ya no se muestran.
+  const crServ = (p) => (p === 'peque' ? 'devo' : p);
+  const claveCr = (p) => (p === 'peque' ? 'creativos_devo' : 'creativos');
   const cargarCreativos = async () => {
     const pr = productoCr;
     if (!estado.creativos || estado.creativos.status !== 'ok' || estado.creativos.producto !== pr) fijar('creativos', { status: 'loading', data: [], producto: pr }); avisar();
     try {
-      const r = await enviar({ accion: 'creativos_leer', producto: pr });
-      if (pr === 'peque') { if (r.producto !== 'peque') { servidorPeque = false; LS.del('idealab_srv_peque'); throw new Error('sin_servidor_peque'); } servidorPeque = true; LS.set('idealab_srv_peque', '1'); }
+      const r = await enviar({ accion: 'creativos_leer', producto: crServ(pr) });
+      if (pr === 'peque') { if (r.producto !== 'devo') { servidorPeque = false; LS.del('idealab_srv_devo'); throw new Error('sin_servidor_peque'); } servidorPeque = true; LS.set('idealab_srv_devo', '1'); }
       if (pr !== productoCr) return; // cambió de pestaña mientras cargaba
       aplicarCreativos(r); estado.creativos.producto = pr; cacheGuardar(claveCr(pr), { values: r.values, paises: r.paises, consecutivos: r.consecutivos, lista_paises: r.lista_paises, rendimiento: r.rendimiento }); if (rolActual() === 'creativos') marcarFresco(); if (rolActual() === 'creativos') document.getElementById('ag-actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); }
     catch (e) { if (pr !== productoCr) return; fijar('creativos', { status: 'error', data: [], producto: pr, message: String(e.message) === 'sin_servidor_peque' ? 'sin_servidor_peque' : /desconocid|unknown|no v[aá]lid|sin_servidor|Clave/i.test(String(e.message)) || e instanceof SyntaxError ? 'sin_servidor' : String(e.message || e) }); }
     avisar();
   };
   const enviarCr = (b) => {
-    if (productoCr === 'peque' && !servidorPeque) return Promise.reject(new Error('Primero hay que publicar en Apps Script el servidor nuevo (Código.gs) para guardar los creativos de Peque aparte.'));
-    return enviar({ ...b, producto: productoCr });
+    if (productoCr === 'peque' && !servidorPeque) return Promise.reject(new Error('Primero hay que publicar en Apps Script el servidor nuevo (Código.gs) para guardar los creativos de Devo aparte.'));
+    return enviar({ ...b, producto: crServ(productoCr) });
   };
   window.idealabCreativos = { recargar: cargarCreativos, enviar: enviarCr, producto: () => productoCr };
 
