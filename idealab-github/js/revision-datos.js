@@ -41,7 +41,7 @@
     vis.forEach((f) => { const r = tb.insertRow(); [f.fecha, f.quien, f.que, f.antes || '—', f.despues || '—'].forEach((x, i) => { const c = r.insertCell(); c.textContent = x; if (i >= 3) c.className = 'hist-txt'; }); });
   };
   const todo = () => { try { revisar(); } catch (e) { console.error('revisión', e); } try { historial(); } catch (e) { console.error('historial', e); } };
-  document.addEventListener('idealab-datos', todo);
+  document.addEventListener('idealab-datos', () => setTimeout(todo, 0)); // después de que la app marque los datos como frescos
   const arrancar = () => { $('hist-buscar').addEventListener('input', historial); $('hist-quien').addEventListener('change', historial); if (window.dash) dash.onData(historial); todo(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar); else arrancar();
 })();
