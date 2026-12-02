@@ -1,0 +1,2913 @@
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const cop = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+  const num = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+  const dec = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fLocal = (v, mon) => { if (v === null || v === undefined || !Number.isFinite(v)) return '—'; try { return new Intl.NumberFormat('es-CO', { style: 'currency', currency: mon || 'COP', maximumFractionDigits: mon === 'COP' || mon === 'CLP' ? 0 : 2 }).format(v); } catch (e) { return num.format(v) + ' ' + mon; } };
+  const fTasa = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: v < 10 ? 4 : 2 }).format(v));
+  const corto = new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const fCorta = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
+  const fLarga = (f) => (f ? Number(f.slice(8, 10)) + ' de ' + MESES_L[Number(f.slice(5, 7)) - 1] : '');
+  const DINERO = ['gasto', 'gasto_iva', 'ventas_cop', 'ventas_total_cop', 'ganancia', 'costo_conv', 'presupuesto', 'ganancia_3d', 'ventas', 'pauta_iva', 'utilidad', 'comision', 'gastos', 'utilidad_total', 'utilidad_paises', 'proveedores', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2', 'valor', 'sin_atrib_cop', 'costo_compra'];
+  const fmt = (campo, v) => {
+    if (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) return '—';
+    if (DINERO.includes(campo)) return cop.format(v);
+    if (/^roas/.test(campo)) return dec.format(v) + 'x';
+    if (campo === 'pct_conv' || campo === 'margen' || campo === 'rentabilidad') return dec.format(v) + '%';
+    if (/^pct_/.test(campo)) return num.format(v) + '%';
+    if (campo === 'frecuencia') return dec.format(v);
+    if (typeof v === 'number') return num.format(v);
+    return String(v);
+  };
+  const enc = (s) => String(s).replace(/[%&=]/g, encodeURIComponent);
+  const hoyBog = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  const sumar = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const SVGNS = 'http://www.w3.org/2000/svg';
+
+  // ---------- Fechas ----------
+  const HOY = hoyBog();
+  const rangoRapido = (k) => {
+    if (k === 'hoy') return [HOY, HOY];
+    if (k === 'ayer') return [sumar(HOY, -1), sumar(HOY, -1)];
+    if (k === 'quincena') return [HOY.slice(0, 8) + (Number(HOY.slice(8)) <= 15 ? '01' : '16'), HOY];
+    if (k === 'mes') return [HOY.slice(0, 8) + '01', HOY];
+    const n = Number(k) || 7;
+    return [sumar(HOY, -(n - 1)), HOY];
+  };
+  const fijarRango = (d, h) => {
+    if (h > HOY) h = HOY;
+    if (d > h) d = h;
+    dash.setParams({ desde: d, hasta: h, t_rango: JSON.stringify({ since: d, until: h }), t_hoy: JSON.stringify({ since: HOY, until: HOY }) });
+  };
+  const porDefecto = () => { $('r-rapido').value = '7'; fijarRango(...rangoRapido('7')); };
+  porDefecto();
+  $('r-rapido').addEventListener('change', (e) => { if (e.target.value !== 'custom') fijarRango(...rangoRapido(e.target.value)); });
+  ['f-desde', 'f-hasta'].forEach((id) => {
+    const el = $(id);
+    el.addEventListener('change', () => {
+      if (!el.value || !el.validity.valid) return;
+      $('r-rapido').value = 'custom';
+      const p = dash.params();
+      fijarRango(id === 'f-desde' ? el.value : p.desde, id === 'f-hasta' ? el.value : p.hasta);
+    });
+    el.addEventListener('blur', () => { el.value = dash.params()[id === 'f-desde' ? 'desde' : 'hasta'] || ''; });
+  });
+  const FUENTES = ['meta_rango', 'meta_hoy', 'meta_campanas', 'meta_conjuntos', 'meta_diario', 'meta_creativos', 'meta_paginas', 'ventas', 'tasas', 'gastos', 'config', 'cierres', 'cambios', 'numeros'];
+  $('actualizar').addEventListener('click', () => FUENTES.forEach((id) => dash.refresh(id)));
+  $('actualizar2').addEventListener('click', () => { const t = $('ag-actualizado'); if (t) t.textContent = 'Actualizando…'; if (window.idealabRol === 'creativos') dash.refresh('creativos'); else FUENTES.forEach((id) => dash.refresh(id)); });
+
+  // ---------- Navegación ----------
+  let vista = 'inicio';
+  const mostrar = (v) => {
+    if (window.idealabRol === 'creativos' && v !== 'notas' && v !== 'producto') v = 'creativos';
+    const cambia = vista !== v;
+    vista = v; window.idealabVista = () => vista;
+    if (cambia) { window.scrollTo(0, 0); if (window.idealabOny) window.idealabOny.cerrar(); }
+    if (window.idealabProducto) window.idealabProducto.vista(v);
+    document.querySelectorAll('[data-vista]').forEach((s) => { s.hidden = s.dataset.vista !== v; });
+    document.querySelectorAll('#nav button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'producto' || v === 'boda' ? 'none' : '';
+    if (v === 'notas' && window.idealabNotas) window.idealabNotas.abrir();
+    if (window.idealabNotas && window.idealabNotas.vista) window.idealabNotas.vista(v);
+    if (v === 'boda' && window.idealabBoda) window.idealabBoda.abrir();
+    if (v === 'producto' && window.idealabProductos) window.idealabProductos.abrir();
+    dash.setLink(v);
+    dibujar();
+  };
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) mostrar(b.dataset.v); });
+  document.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => mostrar(b.dataset.ir)));
+
+  // ---------- Estado local ----------
+  let paisSel = null;
+  let metrica = 'ganancia';
+  let abierta = null;
+  let periodoSel = null;
+  let bitMet = 'utilidad';
+  let paisCierre = null;
+  ['vida-orden', 'vida-estado'].forEach((id) => $(id).addEventListener('change', () => { vidaTodos = false; dibujarSeguro(); }));
+  $('vida-mas').addEventListener('click', () => { vidaTodos = !vidaTodos; dibujarSeguro(); });
+  $('g-serie').addEventListener('change', dibujarSeguro);
+  $('horas-camp').addEventListener('change', (e) => { horasCamp = e.target.value; dibujarSeguro(); });
+  $('diag-estado').addEventListener('change', dibujarSeguro);
+  $('diag-pais').addEventListener('change', (e) => { paisSel = e.target.value || null; dibujar(); });
+  $('liq-periodo').addEventListener('change', (e) => { periodoSel = e.target.value; dibujar(); });
+  $('liq-vista').addEventListener('change', (e) => { paisCierre = e.target.value || null; dibujar(); });
+  function dibujarSeguro() { dibujar(); }
+
+  const tip = $('tip');
+  const mostrarTip = (caja, x, y, html) => {
+    const r = caja.getBoundingClientRect(), R = tip.parentElement.getBoundingClientRect();
+    tip.replaceChildren();
+    html.forEach(([t, cls, color]) => { const d = document.createElement('div'); if (cls) d.className = cls; if (color) { const i = document.createElement('i'); i.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:' + color; d.appendChild(i); } d.appendChild(document.createTextNode(t)); tip.appendChild(d); });
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    let left = r.left - R.left + x + 12; if (left + w > R.width) left = r.left - R.left + x - w - 12;
+    tip.style.left = Math.max(0, left) + 'px'; tip.style.top = (r.top - R.top + y - 10) + 'px';
+  };
+  const ocultarTip = () => { tip.hidden = true; };
+
+  const fallaEn = (el, ids) => {
+    const st = ids.map((id) => dash.data(id).status);
+    if (st.includes('error') || st.includes('connect') || st.includes('declined')) { el.replaceChildren(); el.classList.remove('dash-skeleton'); const d = document.createElement('div'); d.className = 'ag-fail'; d.textContent = st.includes('connect') ? 'Falta conectar la fuente' : 'No cargó'; el.appendChild(d); return 'fail'; }
+    if (st.some((s) => s !== 'ok')) { el.replaceChildren(); el.classList.add('dash-skeleton'); return 'loading'; }
+    el.classList.remove('dash-skeleton');
+    return 'ok';
+  };
+  const tabla = (t, cols, filas, opts = {}) => {
+    t.replaceChildren();
+    const tr = t.createTHead().insertRow();
+    cols.forEach(([c, n, cls]) => { const th = document.createElement('th'); th.dataset.field = c; th.textContent = n; if (cls) th.className = cls; tr.appendChild(th); });
+    const tb = t.createTBody();
+    filas.forEach((f) => {
+      const r = tb.insertRow(); r.dataset.key = f[opts.key || 'clave'];
+      if (opts.rowClass) r.className = opts.rowClass(f) || '';
+      cols.forEach(([c, , cls]) => {
+        const td = r.insertCell(); if (cls) td.className = cls;
+        if (opts.celda && opts.celda(td, c, f)) return;
+        td.textContent = fmt(c, f[c]);
+        if (['ganancia', 'utilidad', 'utilidad_total'].includes(c)) td.classList.add(f[c] > 0 ? 'ag-pos' : f[c] < 0 ? 'ag-neg' : 'x');
+      });
+      if (opts.despues) opts.despues(r, f, tb);
+    });
+    return tb;
+  };
+  const pill = (txt) => { const s = document.createElement('span'); s.className = 'ag-pill r-' + String(txt || 'Sin').split(' ')[0]; s.textContent = txt || '—'; return s; };
+
+  // ---------- Anillos ----------
+  const anillo = (svg, frac, color, texto, sub) => {
+    svg.replaceChildren();
+    const mk = (tag, at) => { const e = document.createElementNS(SVGNS, tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); return e; };
+    mk('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: tc('rgba(255,255,255,.08)'), 'stroke-width': 9 });
+    const L = 2 * Math.PI * 40, f = Math.max(0, Math.min(1, frac || 0));
+    mk('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: color, 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-dasharray': (L * f) + ' ' + L, transform: 'rotate(-90 50 50)', style: 'filter: drop-shadow(0 0 6px ' + color + '66)' });
+    const t = mk('text', { x: 50, y: 52, 'text-anchor': 'middle', fill: tc('#E8EDF7'), 'font-size': 16, 'font-weight': 600 }); t.textContent = texto;
+    const s2 = mk('text', { x: 50, y: 66, 'text-anchor': 'middle', fill: tc('#8D9AB3'), 'font-size': 8 }); s2.textContent = sub;
+  };
+
+  // ---------- Gráfico combinado ----------
+  const combo = (caja, dias, alto) => {
+    caja.replaceChildren();
+    const W = Math.max(caja.clientWidth, 300), H = alto || 300, m = { t: 22, r: 44, b: 30, l: 56 };
+    const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+    const x = d3.scaleBand(dias.map((d) => d.fecha), [m.l, W - m.r]).padding(0.25);
+    const lo = Math.min(0, d3.min(dias, (d) => Math.min(d.ganancia, 0)) || 0), hi = Math.max(1, d3.max(dias, (d) => Math.max(d.gasto_iva, d.ganancia)) || 1);
+    const y = d3.scaleLinear([lo, hi], [H - m.b, m.t]).nice();
+    const rmax = Math.max(2.5, d3.max(dias, (d) => d.roas || 0) || 0);
+    const y2 = d3.scaleLinear([0, rmax], [H - m.b, m.t]).nice();
+    svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(4).tickFormat((v) => dec.format(v) + 'x').tickSize(0).tickPadding(6)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l - m.r) / 52)));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(dias.filter((d, i) => i % cada === 0).map((d) => d.fecha)).tickFormat(fCorta).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+    const bw = Math.min(28, x.bandwidth() / 2);
+    const g = svg.append('g');
+    dias.forEach((d) => {
+      const cx = x(d.fecha) + x.bandwidth() / 2;
+      g.append('rect').attr('x', cx - bw - 1).attr('width', bw).attr('y', y(Math.max(0, d.gasto_iva))).attr('height', Math.abs(y(d.gasto_iva) - y(0))).attr('rx', 3).attr('fill', '#F5B800');
+      g.append('rect').attr('x', cx + 1).attr('width', bw).attr('y', y(Math.max(0, d.ganancia))).attr('height', Math.max(1, Math.abs(y(d.ganancia) - y(0)))).attr('rx', 3).attr('fill', d.ganancia >= 0 ? '#2DD4BF' : '#FB7185');
+    });
+    const pts = dias.filter((d) => d.roas !== null);
+    const linea = d3.line().x((d) => x(d.fecha) + x.bandwidth() / 2).y((d) => y2(d.roas)).curve(d3.curveMonotoneX);
+    svg.append('path').attr('d', linea(pts)).attr('fill', 'none').attr('stroke', '#A3E635').attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('style', 'filter: drop-shadow(0 0 4px #A3E63599)');
+    svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (d) => x(d.fecha) + x.bandwidth() / 2).attr('cy', (d) => y2(d.roas)).attr('r', 3).attr('fill', tc('#0A1120')).attr('stroke', '#A3E635');
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(2)).attr('y2', y2(2)).attr('stroke', 'rgba(163,230,53,.35)').attr('stroke-dasharray', '4 4');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const [mx] = d3.pointer(ev); const i = Math.max(0, Math.min(dias.length - 1, Math.floor((mx - m.l) / x.step())));
+        const d = dias[i];
+        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fLarga(d.fecha), 'd'], ['Pauta con IVA ' + cop.format(d.gasto_iva), '', '#F5B800'], ['Utilidad ' + cop.format(d.ganancia), '', '#2DD4BF'], ['ROAS ' + (d.roas === null ? '—' : dec.format(d.roas) + 'x'), '', '#A3E635'], ['Conversaciones ' + num.format(d.conversaciones), 'd']]);
+      }).on('mouseleave', ocultarTip);
+  };
+
+  // ---------- Gráfico de líneas ----------
+  const COLORES = ['#F5B800', '#2DD4BF', '#60A5FA', '#FB7185', '#A3E635', '#C084FC', '#F97316', tc('#E8EDF7')];
+  const lineas = (caja, dias, series, campo) => {
+    caja.replaceChildren();
+    const W = Math.max(caja.clientWidth, 300), H = 320, m = { t: 16, r: 18, b: 30, l: 62 };
+    const vals = series.flatMap((s) => s.p.map((p) => p.v).filter((v) => v !== null));
+    if (!vals.length) return;
+    const y = d3.scaleLinear([Math.min(0, d3.min(vals)), Math.max(0, d3.max(vals))], [H - m.b, m.t]).nice();
+    const x = d3.scalePoint(dias, [m.l, W - m.r]).padding(0.3);
+    const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+    const tf = (v) => (DINERO.includes(campo) ? '$' + corto.format(v) : /roas/.test(campo) ? dec.format(v) + 'x' : campo === 'pct_conv' ? num.format(v) + '%' : num.format(v));
+    svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(tf).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l - m.r) / 52)));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(dias.filter((d, i) => i % cada === 0)).tickFormat(fCorta).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+    series.forEach((s, i) => {
+      const l = d3.line().defined((p) => p.v !== null).x((p) => x(p.f)).y((p) => y(p.v));
+      svg.append('path').attr('d', l(s.p)).attr('fill', 'none').attr('stroke', COLORES[i % 8]).attr('stroke-width', 2).attr('stroke-linejoin', 'round').attr('stroke-linecap', 'round');
+      svg.append('g').selectAll('circle').data(s.p.filter((p) => p.v !== null)).join('circle').attr('cx', (p) => x(p.f)).attr('cy', (p) => y(p.v)).attr('r', 2.5).attr('fill', COLORES[i % 8]);
+    });
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const [mx] = d3.pointer(ev);
+        const f = dias.reduce((b, d) => (Math.abs(x(d) - mx) < Math.abs(x(b) - mx) ? d : b), dias[0]);
+        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fLarga(f), 'd'], ...series.map((s, i) => { const p = s.p.find((q) => q.f === f); return [s.n + ': ' + fmt(campo, p ? p.v : null), '', COLORES[i % 8]]; })]);
+      }).on('mouseleave', ocultarTip);
+  };
+
+  // ---------- Mapa ----------
+  const M = window.MAPA_MUNDO;
+  const mapa = $('mapa');
+  const formas = {}, golpes = {}, etiquetas = {};
+  const ETIQ = { Chile: [-16, 4], Argentina: [10, 0], Colombia: [-14, 6], Venezuela: [8, -6], México: [0, 0] };
+  if (M) {
+    mapa.setAttribute('viewBox', M.crop.join(' '));
+    M.paths.forEach((p) => { const el = document.createElementNS(SVGNS, 'path'); el.setAttribute('d', p.d); el.setAttribute('class', 'tierra'); mapa.appendChild(el); if (p.n) formas[p.n] = (formas[p.n] || []).concat(el); });
+    M.paths.filter((p) => p.n).forEach((p) => {
+      const h = document.createElementNS(SVGNS, 'path'); h.setAttribute('d', p.d); h.setAttribute('class', 'hit'); h.dataset.pais = p.n; h.style.display = 'none';
+      golpes[p.n] = (golpes[p.n] || []).concat(h);
+      if (etiquetas[p.n]) return;
+      const o = ETIQ[p.n] || [0, 0];
+      const t = document.createElementNS(SVGNS, 'text'); t.setAttribute('x', p.c[0] + o[0]); t.setAttribute('y', p.c[1] + o[1]); t.setAttribute('text-anchor', 'middle'); t.textContent = p.n; t.style.display = 'none';
+      etiquetas[p.n] = t;
+    });
+    Object.values(golpes).flat().forEach((h) => mapa.appendChild(h));
+    Object.values(etiquetas).forEach((t) => mapa.appendChild(t));
+  }
+  mapa.addEventListener('click', (e) => { const h = e.target.closest('[data-pais]'); if (h) { paisSel = paisSel === h.dataset.pais ? null : h.dataset.pais; dibujar(); } });
+  $('paises-chips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { paisSel = b.dataset.pais || null; dibujar(); } });
+
+  // ---------- Dibujo ----------
+  function dibujar() {
+    const p = dash.params();
+    const fd = $('f-desde'), fh = $('f-hasta');
+    if (fd !== document.activeElement) fd.value = p.desde || '';
+    if (fh !== document.activeElement) fh.value = p.hasta || '';
+    fd.max = HOY; fh.max = HOY;
+
+    const R = dash.data('resumen'), okR = R.status === 'ok';
+    const filas = okR ? R.data : [];
+    const paises = dash.data('paises').status === 'ok' ? dash.data('paises').data : [];
+    const ORDEN = [...new Set(paises.map((x) => x.pais))];
+    if (paisSel && !ORDEN.includes(paisSel)) paisSel = null;
+    const clave = paisSel ? 'pais|' + paisSel : 'total|todos';
+    const sel = filas.find((f) => f.clave === clave);
+    const tot = filas.find((f) => f.clave === 'total|todos');
+    const rangoTxt = p.desde === p.hasta ? 'el ' + fLarga(p.desde) : 'del ' + fLarga(p.desde) + ' al ' + fLarga(p.hasta);
+
+    // Takeaway
+    const tk = $('takeaway'); tk.replaceChildren();
+    // Con un país elegido, la frase de arriba habla solo de ese país; sin país, del total
+    const tkf = paisSel ? sel : tot;
+    const tkProd = { arte: 'Arte', peque: 'Peque' }[window.idealabProducto ? window.idealabProducto.efectivo() : ''] || '';
+    const tkPre = [tkProd, paisSel].filter(Boolean).join(' · ');
+    if (okR && tkf && (tkf.gasto > 0 || tkf.ventas_total_cop > 0)) {
+      tk.append((tkPre ? tkPre + ': ' : '') + (tkf.ganancia >= 0 ? 'vas en positivo ' : 'vas en pérdida ').replace(/^v/, tkPre ? 'v' : 'V') + rangoTxt + ': utilidad de ');
+      const s = document.createElement('b'); s.dataset.source = 'resumen'; s.dataset.field = 'ganancia'; s.dataset.where = 'clave=' + enc(clave); s.textContent = cop.format(tkf.ganancia); s.className = tkf.ganancia >= 0 ? 'ag-pos' : 'ag-neg'; tk.append(s);
+      tk.append(' con ROAS de ');
+      const r2 = document.createElement('b'); r2.dataset.source = 'resumen'; r2.dataset.field = 'roas'; r2.dataset.where = 'clave=' + enc(clave); r2.textContent = fmt('roas', tkf.roas); tk.append(r2);
+      tk.append('.');
+    } else if (okR) tk.textContent = (tkProd ? tkProd + ': s' : 'S') + 'in gasto en Meta ' + (paisSel ? 'en ' + paisSel + ' ' : '') + rangoTxt + '.';
+    else { const s = document.createElement('span'); s.className = 'dash-skeleton'; s.textContent = '—'; tk.append(s); }
+
+    // Inicio
+    const ar = $('a-res'); ar.classList.toggle('dash-skeleton', !okR); ar.textContent = tot ? 'Utilidad ' + cop.format(tot.ganancia) : '—';
+    const camps = filas.filter((f) => f.nivel === 'campana');
+    $('a-camp').textContent = okR ? num.format(camps.filter((c) => c.recomendacion === 'Escalar').length) + ' para escalar · ' + num.format(camps.filter((c) => c.recomendacion === 'Apagar').length) + ' para apagar' : '—';
+    const PG = dash.data('paginas_uso');
+    $('a-pag').textContent = PG.status === 'ok' ? num.format(PG.data.length) + ' páginas · ' + num.format(PG.data.filter((x) => x.pautando === 'Sí').length) + ' pautando' : '—';
+
+    if (vista === 'resumen') dibujarResumen(filas, okR, sel, clave, ORDEN, rangoTxt);
+    if (vista === 'campanas') dibujarCampanas(filas, okR, ORDEN, rangoTxt);
+    if (vista === 'graficas') dibujarGraficas(ORDEN);
+    if (vista === 'paginas' || vista === 'numeros') dibujarPaginas();
+    if (vista === 'contabilidad') dibujarContabilidad();
+    if (vista === 'config') dibujarConfig();
+    if (vista === 'creativos') dibujarCreativos();
+    const CRd = dash.data('creativos'); if ($('a-cr')) $('a-cr').textContent = CRd.status === 'ok' ? num.format(CRd.data.filter((x) => x.tipo === 'Imagen').length) + ' imágenes · ' + num.format(CRd.data.filter((x) => x.tipo === 'Video').length) + ' videos' : '—';
+  }
+
+  function dibujarResumen(filas, okR, sel, clave, ORDEN, rangoTxt) {
+    // Chips
+    const ch = $('paises-chips'); ch.replaceChildren();
+    [['', 'Todos los países'], ...ORDEN.map((x) => [x, x])].forEach(([v, n]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.dataset.pais = v; b.textContent = n; b.setAttribute('aria-pressed', String((paisSel || '') === v)); ch.appendChild(b); });
+    document.querySelectorAll('[data-k]').forEach((el) => {
+      el.dataset.where = 'clave=' + enc(clave);
+      el.classList.toggle('dash-skeleton', !okR);
+      el.textContent = okR && sel ? fmt(el.dataset.k, sel[el.dataset.k]) : '—';
+      if (el.dataset.k === 'ganancia') { el.classList.toggle('ag-pos', !!sel && sel.ganancia > 0); el.classList.toggle('ag-neg', !!sel && sel.ganancia < 0); }
+    });
+    $('k-ventas-s').textContent = sel && sel.sin_atrib_n ? num.format(sel.sin_atrib_n) + ' sin anuncio (ORDER)' : 'número de ventas';
+    // Facturación en moneda local y tasa usada (solo con un país elegido que no venda en COP)
+    const kl = $('k-fact-local');
+    const conLocal = okR && sel && sel.moneda && sel.moneda !== 'COP';
+    kl.hidden = !conLocal;
+    if (conLocal) {
+      kl.dataset.where = 'clave=' + enc(clave);
+      $('k-fact-loc-v').textContent = fLocal(sel.ventas_local, sel.moneda);
+      $('k-fact-tasa').textContent = sel.tasa ? 'Tasa usada: 1 ' + sel.moneda + ' = ' + fTasa(sel.tasa) + ' COP' + (sel.tasa_real ? ' (hoja ' + fTasa(sel.tasa_real) + ' − ' + num.format(sel.colchon_tasa) + '%)' : '') : 'Sin tasa para ' + sel.moneda + ' en la pestaña Tasas';
+    }
+    anillo($('ring-margen'), sel && sel.margen !== null ? sel.margen / 100 : 0, '#2DD4BF', sel && sel.margen !== null ? num.format(sel.margen) + '%' : '—', 'margen');
+    anillo($('ring-roas'), sel && sel.roas !== null ? sel.roas / 2 : 0, '#F5B800', sel && sel.roas !== null ? num.format(Math.min(999, (sel.roas / 2) * 100)) + '%' : '—', 'de la meta');
+
+    // Combo
+    const caja = $('combo');
+    const D = dash.data('diario');
+    const p = dash.params();
+    if (fallaEn(caja, ['diario']) === 'ok') {
+      const nivel = paisSel ? 'pais' : 'total', id = paisSel || 'todos';
+      const dias = [];
+      for (let f = p.desde; f <= p.hasta; f = sumar(f, 1)) {
+        const r = D.data.find((x) => x.fecha === f && x.nivel === nivel && x.id === id);
+        dias.push(r || { fecha: f, gasto_iva: 0, ganancia: 0, roas: null, conversaciones: 0 });
+      }
+      combo(caja, dias);
+    }
+    const lec = $('lectura'); lec.replaceChildren(); const b = document.createElement('b'); b.textContent = 'LECTURA'; lec.append(b);
+    if (okR && sel) {
+      const sp = document.createElement('span');
+      const peor = filas.filter((f) => f.nivel === 'campana' && (!paisSel || f.pais === paisSel) && f.gasto > 0).sort((a, c) => a.ganancia - c.ganancia)[0];
+      const mejor = filas.filter((f) => f.nivel === 'campana' && (!paisSel || f.pais === paisSel) && f.gasto > 0).sort((a, c) => c.ganancia - a.ganancia)[0];
+      sp.textContent = (paisSel ? paisSel + ': ' : '') + 'utilidad de ' + cop.format(sel.ganancia) + ' con ROAS de ' + fmt('roas', sel.roas) + ' ' + rangoTxt + (sel.ganancia >= 0 ? ' — vas en positivo.' : ' — vas en pérdida.') +
+        (sel.conversaciones ? ' De ' + num.format(sel.conversaciones) + ' conversaciones salieron ' + num.format(sel.ventas_n) + ' ventas atribuidas (' + fmt('pct_conv', sel.pct_conv) + ').' : '') +
+        (mejor ? ' Mejor campaña: ' + mejor.nombre + ' (' + cop.format(mejor.ganancia) + ').' : '') + (peor && peor !== mejor && peor.ganancia < 0 ? ' La que más pierde: ' + peor.nombre + ' (' + cop.format(peor.ganancia) + ').' : '');
+      lec.append(sp);
+    } else { const s = document.createElement('span'); s.className = 'dash-skeleton'; s.textContent = '—'; lec.append(s); }
+
+    // Mapa
+    Object.keys(golpes).forEach((n) => {
+      const f = filas.find((x) => x.clave === 'pais|' + n);
+      const activo = ORDEN.includes(n);
+      const color = !f || (f.gasto === 0 && f.ventas_total_cop === 0) ? tc('#3A4A7A') : f.ganancia > 0 ? '#34D399' : '#FB7185';
+      golpes[n].forEach((h) => { h.style.display = activo ? '' : 'none'; h.setAttribute('fill', color); h.setAttribute('fill-opacity', paisSel && paisSel !== n ? '.35' : '.9'); });
+      if (etiquetas[n]) etiquetas[n].style.display = activo ? '' : 'none';
+    });
+
+    // Tabla países
+    const pf = filas.filter((f) => f.nivel === 'pais').sort((a, c) => ORDEN.indexOf(a.pais) - ORDEN.indexOf(c.pais));
+    const t = $('t-paises');
+    if (!okR) { t.replaceChildren(); return; }
+    const tot = filas.find((f) => f.clave === 'total|todos');
+    tabla(t, [['nombre', 'País'], ['ventas_total_n', 'Ventas', 'num'], ['ventas_total_cop', 'Facturación', 'num'], ['ventas_local', 'Facturación local', 'num'], ['tasa', 'Tasa usada (COP)', 'num'], ['gasto_iva', 'Pauta IVA', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num'], ['conversaciones', 'Conv.', 'num'], ['pct_conv', '% conv.', 'num']], tot ? [...pf, tot] : pf, {
+      rowClass: (f) => (f.nivel === 'total' ? 'tot' : ''),
+      celda: (td, c, f) => {
+        if (c === 'ventas_local') { td.textContent = f.moneda && f.moneda !== 'COP' ? fLocal(f.ventas_local, f.moneda) : '—'; return true; }
+        if (c === 'tasa') { td.textContent = f.moneda && f.moneda !== 'COP' ? fTasa(f.tasa) : '—'; if (f.tasa_real && f.moneda !== 'COP') td.title = 'Hoja: ' + fTasa(f.tasa_real) + ' COP · con colchón de ' + num.format(f.colchon_tasa) + '%'; return true; }
+        return false;
+      },
+    });
+    const tr0 = pf.find((f) => f.moneda && f.moneda !== 'COP');
+    $('pais-nota').textContent = 'Del periodo elegido. La facturación en pesos usa la misma tasa del cierre que Contabilidad: una sola tasa por país y quincena (la puesta a mano o la de la pestaña Tasas rebajada ' + num.format(tr0 ? tr0.colchon_tasa : 0) + '% al cierre). La utilidad aquí es ventas − pauta con IVA; los gastos se restan en Contabilidad.';
+  }
+
+  // ---------- Presupuesto diario editable ----------
+  // Dónde vive el presupuesto: en la campaña (CBO) o, si la campaña no tiene, en su único conjunto activo.
+  const destinoPresupuesto = (f) => {
+    if (f.presupuesto_tipo === 'Conjunto' && f.conjunto_id) return { nivel: 'conjunto', id: f.conjunto_id, nombre: f.conjunto || f.nombre };
+    if (f.presupuesto_tipo === 'Campaña') return { nivel: 'campana', id: f.campana_id, nombre: f.nombre };
+    const J = dash.data('meta_conjuntos');
+    const act = J.status === 'ok' ? J.data.filter((j) => j.campana_id === f.campana_id && j.estado === 'ACTIVE' && j.presupuesto) : [];
+    if (act.length === 1) return { nivel: 'conjunto', id: act[0].conjunto_id, nombre: act[0].conjunto };
+    return null;
+  };
+  let presEdicion = null;
+  const celdaPresupuesto = (td, f) => {
+    const dest = destinoPresupuesto(f);
+    if (presEdicion !== f.clave) {
+      const v = document.createElement('span'); v.textContent = fmt('presupuesto', f.presupuesto); td.appendChild(v);
+      if (dest) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x ag-edit'; b.textContent = 'Editar'; b.title = 'Cambiar el presupuesto diario' + (dest.nivel === 'conjunto' ? ' del conjunto ' + dest.nombre : '');
+        b.addEventListener('click', (ev) => { ev.stopPropagation(); presEdicion = f.clave; dibujar(); });
+        td.appendChild(b);
+      } else if (f.presupuesto) td.title = 'El presupuesto está repartido en varios conjuntos: cámbialo en Meta o pídemelo en un chat.';
+      return;
+    }
+    const caja = document.createElement('div'); caja.className = 'ag-pres';
+    const inp = document.createElement('input'); inp.type = 'number'; inp.min = '1000'; inp.step = '1000'; inp.className = 'ag-in'; inp.value = f.presupuesto || ''; inp.setAttribute('aria-label', 'Nuevo presupuesto diario (COP)');
+    const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+    const no = document.createElement('button'); no.type = 'button'; no.className = 'ag-x'; no.textContent = 'Cancelar';
+    no.addEventListener('click', () => { presEdicion = null; dibujar(); });
+    ok.addEventListener('click', async () => {
+      const valor = Math.round(Number(inp.value));
+      if (!(valor >= 1000)) { avisar('pres-msg', 'Escribe un presupuesto diario de al menos $1.000.', false); return; }
+      if (ok.dataset.seguro !== '1') { ok.dataset.seguro = '1'; ok.textContent = '¿Cambiar a ' + cop.format(valor) + '? Toca otra vez'; setTimeout(() => { ok.dataset.seguro = ''; ok.textContent = 'Guardar'; }, 5000); return; }
+      ok.disabled = true; ok.textContent = 'Guardando…';
+      await guardarPresupuesto(f, dest, valor);
+      presEdicion = null; dibujar();
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') no.click(); });
+    caja.append(inp, ok, no); td.appendChild(caja);
+    setTimeout(() => inp.focus(), 0);
+  };
+  const guardarPresupuesto = async (f, dest, valor) => {
+    const anterior = f.presupuesto;
+    try {
+      // 1) Directo en Meta, si el servidor tiene la acción «presupuesto»
+      await window.idealabEnviar({ accion: 'presupuesto', nivel: dest.nivel, id: dest.id, presupuesto: valor, cuenta: f.cuenta || '', nombre: dest.nombre });
+      avisar('pres-msg', 'Presupuesto de ' + f.nombre + ' cambiado en Meta: ' + cop.format(anterior || 0) + ' → ' + cop.format(valor) + '.', true);
+      dash.refresh('meta_campanas');
+      return;
+    } catch (e) {
+      // Meta rechazó el cambio (ej. presupuesto muy bajo): se muestra tal cual, no se anota
+      if (/^Meta:/.test(String(e.message))) { avisar('pres-msg', 'Meta no aceptó el cambio: ' + String(e.message).replace(/^Meta:\s*/, ''), false); return; }
+    }
+    // 2) El servidor aún no tiene la acción: queda anotado en Cambios_programados para aplicarlo
+    try {
+      const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+      await escribir('append_values', { range: 'Cambios_programados!A1:J1', values: [[hoy, f.cuenta || '', dest.nivel === 'campana' ? 'campaña' : 'conjunto', dest.id, dest.nombre, 'presupuesto', valor, 'ahora', 'Pendiente', 'desde la app (antes ' + (anterior || '—') + ')']] });
+      avisar('pres-msg', 'Anotado en Cambios_programados: ' + f.nombre + ' a ' + cop.format(valor) + '. Se aplica cuando el servidor tenga la función de presupuesto, o pídemelo en un chat.', true);
+      dash.refresh('cambios');
+    } catch (e2) { avisar('pres-msg', textoError(e2), false); }
+  };
+
+  // ---------- Ventas por hora del día ----------
+  const HORAS = [...Array(24).keys()];
+  const fHora = (h) => String(h).padStart(2, '0') + ':00';
+  const barrasHora = (caja, datos) => {
+    caja.replaceChildren();
+    const W = Math.max(caja.clientWidth, 300), H = 280, m = { t: 22, r: 40, b: 30, l: 56 };
+    const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+    const x = d3.scaleBand(HORAS, [m.l, W - m.r]).padding(0.22);
+    const y = d3.scaleLinear([0, Math.max(1, d3.max(datos, (d) => d.cop) || 1)], [H - m.b, m.t]).nice();
+    const y2 = d3.scaleLinear([0, Math.max(2, d3.max(datos, (d) => d.n) || 2)], [H - m.b, m.t]).nice();
+    svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(4).tickFormat((v) => (Number.isInteger(v) ? num.format(v) : '')).tickSize(0).tickPadding(6)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    const cada = W < 520 ? 3 : W < 800 ? 2 : 1;
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(HORAS.filter((h) => h % cada === 0)).tickFormat((h) => String(h).padStart(2, '0') + 'h').tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+    const top = d3.max(datos, (d) => d.cop) || 0;
+    svg.append('g').selectAll('rect').data(datos).join('rect').attr('x', (d) => x(d.h)).attr('width', x.bandwidth()).attr('y', (d) => y(d.cop)).attr('height', (d) => Math.max(d.cop ? 1 : 0, y(0) - y(d.cop))).attr('rx', 3)
+      .attr('fill', '#F5B800').attr('fill-opacity', (d) => (top && d.cop === top ? 1 : 0.55));
+    const linea = d3.line().x((d) => x(d.h) + x.bandwidth() / 2).y((d) => y2(d.n)).curve(d3.curveMonotoneX);
+    svg.append('path').attr('d', linea(datos)).attr('fill', 'none').attr('stroke', '#2DD4BF').attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('style', 'filter: drop-shadow(0 0 4px #2DD4BF99)');
+    svg.append('g').selectAll('circle').data(datos.filter((d) => d.n)).join('circle').attr('cx', (d) => x(d.h) + x.bandwidth() / 2).attr('cy', (d) => y2(d.n)).attr('r', 3).attr('fill', tc('#0A1120')).attr('stroke', '#2DD4BF');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const [mx] = d3.pointer(ev); const i = Math.max(0, Math.min(23, Math.floor((mx - m.l) / x.step())));
+        const d = datos[i];
+        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fHora(d.h) + ' – ' + fHora((d.h + 1) % 24), 'd'], ['Facturación ' + cop.format(d.cop), '', '#F5B800'], ['Ventas ' + num.format(d.n), '', '#2DD4BF']]);
+      }).on('mouseleave', ocultarTip);
+  };
+  let horasCamp = '';
+  const dibujarHoras = (filas, rangoTxt) => {
+    const sel = $('horas-camp');
+    const camps = filas.filter((f) => f.nivel === 'campana' && (!paisSel || f.pais === paisSel) && f.ventas_n > 0).sort((a, b) => b.ventas_cop - a.ventas_cop);
+    if (horasCamp && !camps.some((c) => c.campana_id === horasCamp)) horasCamp = '';
+    const firma = camps.map((c) => c.campana_id).join(',');
+    if (sel.dataset.firma !== firma) { sel.replaceChildren(new Option(paisSel ? 'Todas las campañas de ' + paisSel : 'Todas las campañas', ''), ...camps.map((c) => new Option(c.nombre, c.campana_id))); sel.dataset.firma = firma; }
+    sel.value = horasCamp;
+    const caja = $('horas');
+    if (fallaEn(caja, ['ventas_cop', 'resumen']) !== 'ok') return;
+    const p = dash.params();
+    const anuncios = {}; filas.filter((f) => f.nivel === 'anuncio').forEach((a) => { anuncios[a.ad_id] = a; });
+    const vs = dash.data('ventas_cop').data.filter((v) => v.fecha >= p.desde && v.fecha <= p.hasta && v.valor_cop && (() => {
+      const a = anuncios[v.ad_id];
+      if (horasCamp) return a && a.campana_id === horasCamp;
+      return !paisSel || (a ? a.pais === paisSel : v.pais === paisSel);
+    })());
+    const conHora = vs.filter((v) => v.hora !== null && v.hora !== undefined);
+    const datos = HORAS.map((h) => ({ h, n: 0, cop: 0 }));
+    conHora.forEach((v) => { datos[v.hora].n += 1; datos[v.hora].cop += v.valor_cop; });
+    const quien = horasCamp ? (camps.find((c) => c.campana_id === horasCamp) || {}).nombre : paisSel ? paisSel : 'todos los países';
+    $('horas-nota').textContent = 'Ventas ' + rangoTxt + ' de ' + quien + ', por la hora registrada en la hoja de ventas.' + (vs.length > conHora.length ? ' ' + num.format(vs.length - conHora.length) + ' ventas sin hora no se cuentan.' : '');
+    const lec = $('horas-lectura'); lec.replaceChildren(); const b = document.createElement('b'); b.textContent = 'LECTURA'; lec.append(b);
+    const sp = document.createElement('span');
+    if (!conHora.length) { caja.replaceChildren(); const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Sin ventas con hora en este periodo.'; caja.appendChild(e); sp.textContent = '—'; lec.append(sp); return; }
+    barrasHora(caja, datos);
+    const mejorN = [...datos].sort((a, c) => c.n - a.n || c.cop - a.cop)[0];
+    const mejorC = [...datos].sort((a, c) => c.cop - a.cop)[0];
+    // Franja de 3 horas seguidas con más ventas
+    let fr = 0, frN = -1; HORAS.forEach((h) => { const s = datos[h].n + datos[(h + 1) % 24].n + datos[(h + 2) % 24].n; if (s > frN) { frN = s; fr = h; } });
+    sp.textContent = 'La hora con más ventas es ' + fHora(mejorN.h) + '–' + fHora((mejorN.h + 1) % 24) + ' (' + num.format(mejorN.n) + ' ventas, ' + cop.format(mejorN.cop) + ').' +
+      (mejorC.h !== mejorN.h ? ' La que más factura es ' + fHora(mejorC.h) + ' (' + cop.format(mejorC.cop) + ').' : '') +
+      ' La mejor franja de 3 horas va de ' + fHora(fr) + ' a ' + fHora((fr + 3) % 24) + ' con ' + num.format(frN) + ' de ' + num.format(conHora.length) + ' ventas (' + num.format(Math.round((frN / conHora.length) * 100)) + '%).';
+    lec.append(sp);
+  };
+
+  // ---------- Detalle día a día de una campaña (cuando el rango tiene varios días) ----------
+  const detalleCampana = (tb, f, filas, ncols) => {
+    const p = dash.params();
+    if (!p.desde || !p.hasta || p.desde === p.hasta) return;
+    const tr = tb.insertRow(); tr.className = 'sub det';
+    const td = tr.insertCell(); td.colSpan = ncols;
+    const box = document.createElement('div'); box.className = 'cd-box';
+    const scroller = td.closest('.ag-scroll');
+    if (scroller) box.style.width = Math.max(280, scroller.clientWidth - 24) + 'px';
+    td.appendChild(box);
+    const D = dash.data('diario');
+    if (D.status !== 'ok') { box.textContent = 'Cargando el día a día…'; return; }
+    const anuncios = new Set(filas.filter((a) => a.nivel === 'anuncio' && a.campana_id === f.campana_id).map((a) => a.ad_id));
+    const ventasDia = {};
+    dash.data('ventas_cop').data.filter((v) => anuncios.has(v.ad_id) && v.fecha >= p.desde && v.fecha <= p.hasta && v.valor_cop).forEach((v) => {
+      const x = (ventasDia[v.fecha] = ventasDia[v.fecha] || { n: 0, cop: 0, loc: 0 });
+      x.n += 1; x.cop += v.valor_cop; x.loc += v.moneda === f.moneda ? v.valor_local : f.tasa ? v.valor_cop / f.tasa : 0;
+    });
+    const dias = [];
+    for (let d = p.desde; d <= p.hasta; d = sumar(d, 1)) {
+      const r = D.data.find((x) => x.fecha === d && x.nivel === 'campana' && x.id === f.campana_id) || { fecha: d, gasto: 0, gasto_iva: 0, ganancia: 0, roas: null, conversaciones: 0, ventas_cop: 0, ventas_n: 0, pct_conv: null };
+      const v = ventasDia[d] || { n: 0, cop: 0, loc: 0 };
+      dias.push({ ...r, fecha: d, ventas_n: Math.max(r.ventas_n || 0, v.n), ventas_local: v.loc, costo_compra: (r.ventas_n || v.n) > 0 ? Math.round(r.gasto_iva / (r.ventas_n || v.n)) : null });
+    }
+    const h = document.createElement('div'); h.className = 'cd-h';
+    const t1 = document.createElement('b'); t1.textContent = 'Día a día · ' + f.nombre;
+    const t2 = document.createElement('span'); t2.textContent = fLarga(p.desde) + ' al ' + fLarga(p.hasta);
+    h.append(t1, t2); box.appendChild(h);
+    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+    const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
+    requestAnimationFrame(() => { try { combo(ch, dias); } catch (e) { console.error(e); } });
+    // Lectura
+    const conG = dias.filter((d) => d.gasto > 0);
+    const lec = document.createElement('div'); lec.className = 'ag-lectura'; const lb = document.createElement('b'); lb.textContent = 'LECTURA'; const sp = document.createElement('span'); lec.append(lb, sp);
+    if (conG.length) {
+      const mejor = [...conG].sort((a, b) => b.ganancia - a.ganancia)[0], peor = [...conG].sort((a, b) => a.ganancia - b.ganancia)[0];
+      const pos = conG.filter((d) => d.ganancia > 0).length;
+      const mitad = Math.ceil(conG.length / 2), a1 = conG.slice(0, mitad), a2 = conG.slice(mitad);
+      const roasDe = (arr) => { const g = arr.reduce((s, x) => s + x.gasto_iva, 0), v = arr.reduce((s, x) => s + x.ventas_cop, 0); return g > 0 ? v / g : null; };
+      const r1 = roasDe(a1), r2 = roasDe(a2);
+      let tend = '';
+      if (a2.length && r1 !== null && r2 !== null) tend = r2 > r1 * 1.1 ? ' Va mejorando: el ROAS pasó de ' + dec.format(r1) + 'x a ' + dec.format(r2) + 'x en la segunda mitad.' : r2 < r1 * 0.9 ? ' Va bajando: el ROAS pasó de ' + dec.format(r1) + 'x a ' + dec.format(r2) + 'x en la segunda mitad (posible desgaste).' : ' Se mantiene estable (ROAS ' + dec.format(r1) + 'x → ' + dec.format(r2) + 'x).';
+      sp.textContent = 'Pautó ' + num.format(conG.length) + ' de ' + num.format(dias.length) + ' días y ' + num.format(pos) + ' cerraron en positivo. Mejor día: ' + fLarga(mejor.fecha) + ' (' + cop.format(mejor.ganancia) + ', ROAS ' + fmt('roas', mejor.roas) + ').' + (peor !== mejor && peor.ganancia < 0 ? ' Peor día: ' + fLarga(peor.fecha) + ' (' + cop.format(peor.ganancia) + ').' : '') + tend;
+    } else sp.textContent = 'No tuvo gasto en estos días.';
+    box.appendChild(lec);
+    // Tabla por día
+    const sc = document.createElement('div'); sc.className = 'ag-scroll'; const t = document.createElement('table'); t.className = 'ag-table'; sc.appendChild(t); box.appendChild(sc);
+    const local = f.moneda && f.moneda !== 'COP';
+    tabla(t, [['fecha', 'Día'], ['gasto_iva', 'Pauta IVA', 'num'], ['conversaciones', 'Conv.', 'num'], ['ventas_n', 'Ventas', 'num'], ['pct_conv', '% conv.', 'num'], ['costo_compra', 'Costo/compra', 'num'], ...(local ? [['ventas_local', 'Facturación local', 'num']] : []), ['ventas_cop', 'Facturación COP', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num']], [...dias].reverse(), {
+      key: 'fecha',
+      celda: (c, cc, d) => { if (cc === 'fecha') { c.textContent = fCorta(d.fecha) + ' · ' + ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(d.fecha + 'T12:00:00Z').getUTCDay()]; return true; } if (cc === 'ventas_local') { c.textContent = fLocal(d.ventas_local, f.moneda); return true; } return false; },
+      rowClass: (d) => (d.gasto > 0 ? '' : 'cd-vacio'),
+    });
+  };
+
+  // ---------- Evaluar cada anuncio de una campaña en las fechas que elijas (por ejemplo, un testeo del 3 al 14 de nov) ----------
+  // Los datos se piden en vivo a Meta para ese rango exacto (no se estiman) y las ventas se cruzan por Ad ID.
+  const evalAds = {}; // campana_id → { desde, hasta, estado: 'cargando'|'ok'|'error', filas, avisos, hora, msg }
+  const tasaDel = (mon, fecha) => {
+    if (!mon || mon === 'COP') return 1;
+    const T = dash.data('tasas_aj'); if (T.status !== 'ok') return null;
+    const t = T.data.filter((x) => x.fecha <= fecha && x[mon]).sort((a, b) => a.fecha.localeCompare(b.fecha)).pop() || T.data.filter((x) => x[mon]).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+    return t ? t[mon] : null;
+  };
+  const inicioCampana = (campId) => { const D = dash.data('meta_dias'); const fs = D.status === 'ok' ? D.data.filter((r) => r.campana_id === campId && r.gasto > 0).map((r) => r.fecha).sort() : []; return fs[0] || null; };
+  const correrEvalAds = async (f, desde, hasta) => {
+    const id = f.campana_id;
+    const abiertoAntes = evalAds[id] && evalAds[id].abierto;
+    evalAds[id] = { desde, hasta, estado: 'cargando', abierto: abiertoAntes }; dibujar();
+    try {
+      const j = await window.idealabPedir({ accion: 'meta_dia', desde, hasta });
+      const filasDia = (j.filas || []).filter((r) => String(r.campana_id) === String(id));
+      const ads = {};
+      let sinTasa = false;
+      filasDia.forEach((r) => {
+        const t = tasaDel(r.moneda || 'COP', r.fecha); if (t === null) sinTasa = true;
+        const a = (ads[r.ad_id] = ads[r.ad_id] || { clave: r.ad_id, ad_id: r.ad_id, nombre: r.anuncio, conjunto: r.conjunto, gasto: 0, conversaciones: 0, dias: new Set(), primero: null, ultimo: null, porDia: {} });
+        const gCop = (Number(r.gasto) || 0) * (t || 0), cv = Number(r.conversaciones) || 0;
+        a.gasto += gCop; a.conversaciones += cv;
+        if (r.fecha) { const x = (a.porDia[r.fecha] = a.porDia[r.fecha] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 }); x.gasto += gCop; x.conversaciones += cv; }
+        if (Number(r.gasto) > 0 && r.fecha) { a.dias.add(r.fecha); if (!a.primero || r.fecha < a.primero) a.primero = r.fecha; if (!a.ultimo || r.fecha > a.ultimo) a.ultimo = r.fecha; }
+      });
+      const V = dash.data('ventas_cop');
+      (V.status === 'ok' ? V.data : []).filter((v) => v.ad_id && ads[v.ad_id] && v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => { const a = ads[v.ad_id]; a.ventas_n = (a.ventas_n || 0) + 1; a.ventas_cop = (a.ventas_cop || 0) + v.valor_cop; const x = (a.porDia[v.fecha] = a.porDia[v.fecha] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 }); x.ventas_n += 1; x.ventas_cop += v.valor_cop; });
+      const IVA = 1.19;
+      const REGLA = (roas, gasto) => (gasto < 20000 && (roas === null || roas < 1.8) ? 'Datos insuficientes' : roas >= 2 ? 'Escalar' : roas >= 1.8 ? 'Mantener' : roas >= 1 ? 'Bajar presupuesto' : 'Apagar');
+      const filas = Object.values(ads).map((a) => {
+        const g = Math.round(a.gasto), giva = Math.round(a.gasto * IVA), vn = a.ventas_n || 0, vc = Math.round(a.ventas_cop || 0);
+        const roas = giva > 0 ? Math.round((vc / giva) * 100) / 100 : null;
+        return { ...a, dias_n: a.dias.size, gasto: g, gasto_iva: giva, ventas_n: vn, ventas_cop: vc, ganancia: vc - giva, roas, pct_conv: a.conversaciones > 0 ? Math.round((vn / a.conversaciones) * 1000) / 10 : null, costo_conv: a.conversaciones > 0 ? Math.round(giva / a.conversaciones) : null, costo_compra: vn > 0 ? Math.round(giva / vn) : null, recomendacion: REGLA(roas, g) };
+      }).sort((a, b) => b.gasto - a.gasto);
+      evalAds[id] = { desde, hasta, estado: 'ok', filas, abierto: abiertoAntes, avisos: (j.avisos || []).filter((a) => !/sin permiso/i.test(a)).concat(sinTasa ? ['Falta la tasa de cambio de una moneda en la pestaña Tasas: ese gasto no se pudo pasar a pesos.'] : []), hora: new Date() };
+    } catch (e) { evalAds[id] = { desde, hasta, estado: 'error', msg: String(e.message || e) }; }
+    dibujar();
+  };
+  // Día a día de UN anuncio: cada día por separado (gasto, conversaciones, ventas, ROAS…), del rango elegido
+  const diaADiaAnuncio = (padre, a, st) => {
+    const IVA = 1.19;
+    const box = document.createElement('div'); box.className = 'cd-box ea-dia'; padre.appendChild(box);
+    const dias = [];
+    for (let d = st.desde; d <= st.hasta; d = sumar(d, 1)) {
+      const x = a.porDia[d] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 };
+      const giva = Math.round(x.gasto * IVA), vc = Math.round(x.ventas_cop);
+      dias.push({ fecha: d, gasto: Math.round(x.gasto), gasto_iva: giva, conversaciones: x.conversaciones, costo_conv: x.conversaciones > 0 ? Math.round(giva / x.conversaciones) : null, ventas_n: x.ventas_n, pct_conv: x.conversaciones > 0 ? Math.round((x.ventas_n / x.conversaciones) * 1000) / 10 : null, costo_compra: x.ventas_n > 0 ? Math.round(giva / x.ventas_n) : null, ventas_cop: vc, ganancia: vc - giva, roas: giva > 0 ? Math.round((vc / giva) * 100) / 100 : null });
+    }
+    // Solo desde el primer día que pautó hasta el último (sin días vacíos al principio ni al final)
+    const conAlgo = dias.filter((d) => d.gasto > 0 || d.conversaciones > 0 || d.ventas_n > 0);
+    const ini = conAlgo.length ? conAlgo[0].fecha : st.desde, fin = conAlgo.length ? conAlgo[conAlgo.length - 1].fecha : st.hasta;
+    const serie = dias.filter((d) => d.fecha >= ini && d.fecha <= fin);
+    const h = document.createElement('div'); h.className = 'cd-h';
+    const t1 = document.createElement('b'); t1.textContent = 'Día a día · ' + a.nombre;
+    const t2 = document.createElement('span'); t2.textContent = fLarga(ini) + ' al ' + fLarga(fin) + ' · Ad ID ' + a.ad_id;
+    h.append(t1, t2); box.appendChild(h);
+    if (serie.length > 1) {
+      const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+      const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
+      requestAnimationFrame(() => { try { combo(ch, serie); } catch (e) { console.error(e); } });
+    }
+    // Lectura de los días
+    const conG = serie.filter((d) => d.gasto > 0);
+    const lec = document.createElement('div'); lec.className = 'ag-lectura'; const lb = document.createElement('b'); lb.textContent = 'LECTURA'; const sp = document.createElement('span'); lec.append(lb, sp);
+    if (conG.length) {
+      const pos = conG.filter((d) => d.ganancia > 0).length;
+      const mejor = [...conG].sort((x, y) => y.ganancia - x.ganancia)[0], peor = [...conG].sort((x, y) => x.ganancia - y.ganancia)[0];
+      const masConv = [...conG].sort((x, y) => y.conversaciones - x.conversaciones)[0];
+      const u3 = conG.slice(-3), g3 = u3.reduce((s2, x) => s2 + x.gasto_iva, 0), v3 = u3.reduce((s2, x) => s2 + x.ventas_cop, 0);
+      sp.textContent = 'Pautó ' + num.format(conG.length) + ' días y ' + num.format(pos) + ' cerraron en positivo. Mejor día: ' + fLarga(mejor.fecha) + ' (' + cop.format(mejor.ganancia) + ', ROAS ' + fmt('roas', mejor.roas) + ').' + (peor !== mejor ? ' Peor día: ' + fLarga(peor.fecha) + ' (' + cop.format(peor.ganancia) + ').' : '') + ' Más conversaciones: ' + fLarga(masConv.fecha) + ' (' + num.format(masConv.conversaciones) + ').' + (conG.length >= 3 ? ' Últimos 3 días con gasto: ROAS ' + (g3 > 0 ? dec.format(v3 / g3) + 'x' : '—') + '.' : '');
+    } else sp.textContent = 'No tuvo gasto en estos días.';
+    box.appendChild(lec);
+    const sc = document.createElement('div'); sc.className = 'ag-scroll'; const t = document.createElement('table'); t.className = 'ag-table'; sc.appendChild(t); box.appendChild(sc);
+    tabla(t, [['fecha', 'Día'], ['gasto_iva', 'Pauta IVA', 'num'], ['conversaciones', 'Conv.', 'num'], ['costo_conv', 'Costo/conv.', 'num'], ['ventas_n', 'Ventas', 'num'], ['pct_conv', '% conv.', 'num'], ['costo_compra', 'Costo/compra', 'num'], ['ventas_cop', 'Facturación COP', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num']], [...serie].reverse(), {
+      key: 'fecha',
+      celda: (c, cc, d) => { if (cc === 'fecha') { c.textContent = fCorta(d.fecha) + ' · ' + ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(d.fecha + 'T12:00:00Z').getUTCDay()] + (d.fecha === HOY ? ' (hoy, en curso)' : ''); return true; } return false; },
+      rowClass: (d) => (d.gasto > 0 ? '' : 'cd-vacio'),
+    });
+  };
+  const evaluarAnuncios = (tb, f, ncols) => {
+    const tr = tb.insertRow(); tr.className = 'sub det';
+    const td = tr.insertCell(); td.colSpan = ncols;
+    const box = document.createElement('div'); box.className = 'cd-box ea-box';
+    const scroller = td.closest('.ag-scroll');
+    if (scroller) box.style.width = Math.max(280, scroller.clientWidth - 24) + 'px';
+    td.appendChild(box);
+    const st = evalAds[f.campana_id] || {};
+    const h = document.createElement('div'); h.className = 'cd-h';
+    const t1 = document.createElement('b'); t1.textContent = 'Evaluar cada anuncio por fechas';
+    const t2 = document.createElement('span'); t2.textContent = 'Elige desde y hasta cuándo: cada anuncio de ' + f.nombre + ' se mide por separado con datos en vivo de Meta y sus ventas por Ad ID.';
+    h.append(t1, t2); box.appendChild(h);
+    const fila = document.createElement('div'); fila.className = 'ag-chips ea-fechas';
+    const ini = inicioCampana(f.campana_id) || dash.params().desde || HOY;
+    const mk = (lb, val) => { const l = document.createElement('label'); l.className = 'ea-lb'; l.textContent = lb; const i = document.createElement('input'); i.type = 'date'; i.className = 'ag-in'; i.max = HOY; i.value = val; l.appendChild(i); fila.appendChild(l); return i; };
+    const iD = mk('Desde', st.desde || ini), iH = mk('Hasta', st.hasta || HOY);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ag-btn'; btn.textContent = st.estado === 'cargando' ? 'Consultando a Meta…' : 'Evaluar anuncios'; btn.disabled = st.estado === 'cargando';
+    btn.addEventListener('click', () => { if (!iD.value || !iH.value) return; if (iD.value > iH.value) { const x = iD.value; iD.value = iH.value; iH.value = x; } correrEvalAds(f, iD.value, iH.value); });
+    fila.appendChild(btn);
+    const atajo = (txt, d, hh) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x'; b.textContent = txt; b.addEventListener('click', () => { iD.value = d; iH.value = hh; correrEvalAds(f, d, hh); }); fila.appendChild(b); };
+    atajo('Desde que empezó', ini, HOY); atajo('Últimos 3 días', sumar(HOY, -2), HOY); atajo('Últimos 7 días', sumar(HOY, -6), HOY);
+    box.appendChild(fila);
+    if (!st.estado) { const p = document.createElement('p'); p.className = 'ag-note'; p.textContent = 'Toca «Evaluar anuncios» para ver el resultado de cada anuncio en esas fechas.'; box.appendChild(p); return; }
+    if (st.estado === 'cargando') { const p = document.createElement('p'); p.className = 'ag-note'; p.textContent = 'Pidiendo a Meta el gasto y las conversaciones de cada anuncio del ' + fLarga(st.desde) + ' al ' + fLarga(st.hasta) + '…'; box.appendChild(p); return; }
+    if (st.estado === 'error') { const p = document.createElement('p'); p.className = 'ag-msg err'; p.textContent = 'No se pudo consultar a Meta: ' + st.msg + '. No muestro números para no darte datos incompletos; inténtalo de nuevo.'; box.appendChild(p); return; }
+    if (st.avisos && st.avisos.length) { const p = document.createElement('p'); p.className = 'ea-aviso'; p.textContent = '⚠ Datos posiblemente incompletos: ' + st.avisos.join(' · '); box.appendChild(p); }
+    const res = document.createElement('p'); res.className = 'ag-note';
+    const rs = st.filas;
+    if (!rs.length) { res.textContent = 'Ningún anuncio de esta campaña tuvo gasto del ' + fLarga(st.desde) + ' al ' + fLarga(st.hasta) + '.'; box.appendChild(res); return; }
+    const conG = rs.filter((a) => a.gasto > 0), mejor = [...conG].sort((a, b) => (b.roas || 0) - (a.roas || 0))[0], peor = [...conG].sort((a, b) => (a.roas || 0) - (b.roas || 0))[0];
+    res.textContent = 'Del ' + fLarga(st.desde) + ' al ' + fLarga(st.hasta) + ' (consultado a las ' + st.hora.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) + '): ' + num.format(conG.length) + ' anuncio' + (conG.length === 1 ? '' : 's') + ' con gasto.' + (mejor && conG.length > 1 ? ' Mejor: ' + mejor.nombre + ' (ROAS ' + fmt('roas', mejor.roas) + ', ' + num.format(mejor.ventas_n) + ' ventas).' : '') + (peor && peor !== mejor && conG.length > 1 ? ' Más flojo: ' + peor.nombre + ' (ROAS ' + fmt('roas', peor.roas) + ').' : '') + ' Solo cuentan las ventas que traen el Ad ID del anuncio. Toca un anuncio para ver su día a día.';
+    box.appendChild(res);
+    const sc = document.createElement('div'); sc.className = 'ag-scroll'; const t = document.createElement('table'); t.className = 'ag-table'; sc.appendChild(t); box.appendChild(sc);
+    tabla(t, [['nombre', 'Anuncio'], ['dias_n', 'Días con gasto', 'num'], ['gasto_iva', 'Pauta IVA', 'num'], ['conversaciones', 'Conv.', 'num'], ['costo_conv', 'Costo/conv.', 'num'], ['ventas_n', 'Ventas', 'num'], ['pct_conv', '% conv.', 'num'], ['costo_compra', 'Costo/compra', 'num'], ['ventas_cop', 'Facturación COP', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num'], ['recomendacion', 'Acción']], rs, {
+      key: 'clave',
+      celda: (c, cc, a) => {
+        if (cc === 'nombre') {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x ea-ad'; b.textContent = (st.abierto === a.ad_id ? '▾ ' : '▸ ') + a.nombre;
+          b.title = 'Ver el día a día de este anuncio';
+          b.addEventListener('click', () => { st.abierto = st.abierto === a.ad_id ? null : a.ad_id; dibujar(); });
+          const s = document.createElement('span'); s.className = 'ea-sub'; s.textContent = a.conjunto + ' · ' + a.ad_id + (a.primero ? ' · ' + fCorta(a.primero) + (a.ultimo !== a.primero ? '–' + fCorta(a.ultimo) : '') : ''); c.append(b, s); return true;
+        }
+        if (cc === 'recomendacion') { c.appendChild(pill(a.recomendacion)); return true; }
+        return false;
+      },
+      rowClass: (a) => (st.abierto === a.ad_id ? 'ea-sel' : ''),
+    });
+    // Día a día del anuncio elegido, debajo de la tabla (con todo el ancho para leerlo cómodo)
+    const elegido = rs.find((a) => a.ad_id === st.abierto);
+    if (elegido) diaADiaAnuncio(box, elegido, st);
+  };
+
+  // Facturación en la moneda del país (para COP no se repite)
+  const textoLocal = (f) => (f.moneda && f.moneda !== 'COP' ? (f.ventas_local === null || f.ventas_local === undefined ? '—' : fLocal(f.ventas_local, f.moneda)) : f.moneda === 'COP' ? '(en COP)' : '—');
+
+  function dibujarCampanas(filas, okR, ORDEN, rangoTxt) {
+    const dp = $('diag-pais');
+    if (dp.options.length !== ORDEN.length + 1) { dp.replaceChildren(new Option('Todos los países', ''), ...ORDEN.map((x) => new Option(x, x))); }
+    dp.value = paisSel || '';
+    $('diag-nota').textContent = 'Resultados ' + rangoTxt + '. Toca una campaña para ver ' + (dash.params().desde !== dash.params().hasta ? 'su comportamiento día a día y sus anuncios.' : 'sus anuncios.');
+    const soloAct = $('diag-estado').value === 'act';
+    const camps = filas.filter((f) => f.nivel === 'campana' && (!paisSel || f.pais === paisSel) && (!soloAct || f.activa)).sort((a, b) => b.gasto - a.gasto);
+    const chips = $('diag-chips'); chips.replaceChildren();
+    ['Escalar', 'Mantener', 'Bajar presupuesto', 'Apagar'].forEach((r) => { const s = pill(num.format(camps.filter((c) => c.recomendacion === r).length) + ' ' + r); chips.appendChild(s); });
+    const t = $('t-campanas');
+    if (!okR) { t.replaceChildren(); return; }
+    const cols = [['nombre', 'Campaña'], ['pais', 'País'], ['estado_meta', 'Estado'], ['presupuesto', 'Presupuesto diario', 'num'], ['conversaciones', 'Conv.', 'num'], ['ventas_total_n', 'Ventas', 'num'], ['pct_conv', '% conv.', 'num'], ['costo_compra', 'Costo/compra', 'num'], ['gasto_iva', 'Pauta IVA', 'num'], ['ventas_total_local', 'Facturación local', 'num'], ['ventas_total_cop', 'Facturación COP', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num'], ['costo_conv', 'Costo/conv.', 'num'], ['recomendacion', 'Acción']];
+    tabla(t, cols, camps, {
+      celda: (td, c, f) => {
+        if (c === 'recomendacion') { td.appendChild(pill(f.recomendacion)); return true; }
+        if (c === 'nombre') { const b = document.createElement('button'); b.className = 'ag-x'; b.type = 'button'; b.textContent = (abierta === f.clave ? '▾ ' : '▸ ') + f.nombre; b.addEventListener('click', () => { abierta = abierta === f.clave ? null : f.clave; horasCamp = abierta ? f.campana_id : ''; dibujar(); }); td.appendChild(b); return true; }
+        if (c === 'estado_meta') { td.textContent = f.estado_meta || '—'; td.className = f.activa ? 'e-act' : 'e-pau'; return true; }
+        if (c === 'ventas_total_local') { td.textContent = textoLocal(f); return true; }
+        if (c === 'presupuesto') { celdaPresupuesto(td, f); return true; }
+        return false;
+      },
+      despues: (tr, f, tb) => {
+        if (abierta !== f.clave) return;
+        detalleCampana(tb, f, filas, cols.length);
+        evaluarAnuncios(tb, f, cols.length);
+        filas.filter((a) => a.nivel === 'anuncio' && a.campana_id === f.campana_id).sort((a, b) => b.gasto - a.gasto).forEach((a) => {
+          const r = tb.insertRow(); r.className = 'sub'; r.dataset.key = a.clave;
+          cols.forEach(([c, , cls]) => {
+            const td = r.insertCell(); if (cls) td.className = cls;
+            if (c === 'nombre') td.textContent = a.nombre + ' · ' + a.conjunto + ' · ' + a.ad_id;
+            else if (c === 'recomendacion') td.appendChild(pill(a.recomendacion));
+            else if (c === 'presupuesto') {
+              // ABO: cada anuncio va en su conjunto con su propio presupuesto (se edita aquí). CBO: el presupuesto es de la campaña.
+              if (f.presupuesto_tipo === 'Campaña') { td.textContent = 'en la campaña (CBO)'; td.title = 'Campaña CBO: el presupuesto se cambia en la campaña'; }
+              else {
+                const J = dash.data('meta_conjuntos'), cj = J.status === 'ok' ? J.data.find((j) => j.conjunto_id === a.conjunto_id) : null;
+                if (cj && cj.presupuesto) celdaPresupuesto(td, { clave: a.clave, nombre: (cj.conjunto || a.conjunto) + ' (' + a.nombre + ')', conjunto: cj.conjunto || a.conjunto, conjunto_id: a.conjunto_id, campana_id: a.campana_id, cuenta: a.cuenta || f.cuenta, presupuesto: cj.presupuesto, presupuesto_tipo: 'Conjunto' });
+                else { td.textContent = cj ? (cj.estado === 'ACTIVE' ? '—' : 'conjunto apagado') : '—'; }
+              }
+            }
+            else if (c === 'ventas_total_local') td.textContent = textoLocal(a);
+            else { td.textContent = fmt(c, a[c]); if (c === 'ganancia') td.classList.add(a.ganancia > 0 ? 'ag-pos' : a.ganancia < 0 ? 'ag-neg' : 'x'); }
+          });
+        });
+      },
+    });
+    dibujarHoras(filas, rangoTxt);
+    // Escalado
+    const E = dash.data('escalado');
+    const te = $('t-esc');
+    if (E.status === 'ok') {
+      const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', hour12: false }).format(new Date()));
+      const ventana = hora >= 21 ? 'cierre_hoy' : 'cierre_anterior';
+      const filasV = E.data.filter((x) => x.ventana === ventana);
+      const ok = filasV.filter((x) => x.cumple).sort((a, b) => b.roas_combinado - a.roas_combinado);
+      $('esc-vacio').hidden = ok.length > 0;
+      const d0 = filasV[0];
+      if (d0) $('esc-nota').textContent = (ventana === 'cierre_hoy' ? 'Corte de hoy (9 p. m.): ' : 'Último corte de las 9 p. m. (el de hoy se evalúa desde las 9 p. m.): ') + fLarga(d0.dia1) + ', ' + fLarga(d0.dia2) + ' y ' + fLarga(d0.dia3) + (ventana === 'cierre_hoy' ? ' (hoy en vivo)' : '') + '. Anuncios con ROAS igual o mayor a 2,0 en cada uno de los 3 días. Nada se cambia solo.';
+      tabla(te, [['anuncio', 'Anuncio'], ['ad_id', 'Ad ID'], ['campana', 'Campaña'], ['roas_dia1', d0 ? fCorta(d0.dia1) : 'Día 1', 'num'], ['roas_dia2', d0 ? fCorta(d0.dia2) : 'Día 2', 'num'], ['roas_dia3', d0 ? fCorta(d0.dia3) : 'Día 3', 'num'], ['roas_combinado', 'ROAS 3 días', 'num'], ['ganancia_3d', 'Utilidad 3 días', 'num']], ok, { key: 'clave' });
+    } else te.replaceChildren();
+    // Cambios
+    const C = dash.data('cambios');
+    const tc = $('t-cambios');
+    if (C.status === 'ok') {
+      const pend = C.data.filter((x) => !/aplicado/i.test(x.estado));
+      $('cambios-vacio').hidden = pend.length > 0;
+      tabla(tc, [['solicitado', 'Pedido'], ['nombre', 'Campaña / anuncio'], ['accion', 'Acción'], ['presupuesto', 'Nuevo presupuesto', 'num'], ['aplicar', 'Cuándo'], ['estado', 'Estado']], pend, { key: 'fila' });
+    } else tc.replaceChildren();
+  }
+
+  function dibujarGraficas(ORDEN) {
+    const grid = $('g-grid');
+    if (fallaEn(grid, ['diario']) !== 'ok') { dibujarVida(); return; }
+    const p = dash.params();
+    const D = dash.data('diario').data.filter((r) => r.fecha >= p.desde && r.fecha <= p.hasta);
+    const dias = []; for (let f = p.desde; f <= p.hasta; f = sumar(f, 1)) dias.push(f);
+    const porCampana = $('g-serie').value === 'campana';
+    const nivel = porCampana ? 'campana' : 'pais';
+    let ids;
+    if (porCampana) {
+      const R = dash.data('resumen').status === 'ok' ? dash.data('resumen').data : [];
+      const paisCamp = Object.fromEntries(R.filter((x) => x.nivel === 'campana').map((x) => [x.campana_id, x.pais]));
+      const g = {}; D.filter((r) => r.nivel === 'campana' && (!paisSel || paisCamp[r.id] === paisSel)).forEach((r) => { g[r.id] = (g[r.id] || 0) + r.gasto; });
+      ids = Object.entries(g).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => k);
+    } else ids = ORDEN.filter((x) => (!paisSel || x === paisSel) && D.some((r) => r.nivel === 'pais' && r.id === x && (r.gasto > 0 || r.ventas_cop > 0)));
+    $('g-nota').textContent = (porCampana ? 'Las 8 campañas con más gasto' + (paisSel ? ' de ' + paisSel : '') : paisSel ? paisSel : 'Cada país') + ': pauta con IVA, utilidad y ROAS de cada día, igual que en el Resumen.';
+    grid.replaceChildren();
+    if (!ids.length) { const d = document.createElement('p'); d.className = 'ag-empty'; d.textContent = 'Sin datos en el periodo.'; grid.appendChild(d); dibujarVida(); return; }
+    ids.forEach((id) => {
+      const serie = dias.map((f) => D.find((x) => x.fecha === f && x.nivel === nivel && x.id === id) || { fecha: f, gasto: 0, gasto_iva: 0, ganancia: 0, roas: null, conversaciones: 0, ventas_cop: 0 });
+      const nombre = (D.find((r) => r.nivel === nivel && r.id === id) || {}).nombre || id;
+      const g = serie.reduce((s, x) => s + x.gasto_iva, 0), v = serie.reduce((s, x) => s + x.ventas_cop, 0), u = Math.round(v - g);
+      const card = document.createElement('div'); card.className = 'g-mini';
+      const h = document.createElement('div'); h.className = 'g-mini-h';
+      const t = document.createElement('b'); t.textContent = nombre;
+      const k = document.createElement('span'); k.innerHTML = '';
+      const ku = document.createElement('em'); ku.className = u >= 0 ? 'ag-pos' : 'ag-neg'; ku.textContent = cop.format(u);
+      const kr = document.createElement('em'); kr.textContent = 'ROAS ' + (g > 0 ? dec.format(v / g) + 'x' : '—');
+      k.append(ku, kr); h.append(t, k); card.appendChild(h);
+      const ch = document.createElement('div'); ch.className = 'ag-chart g-mini-c'; card.appendChild(ch);
+      grid.appendChild(card);
+      requestAnimationFrame(() => { try { combo(ch, serie, 240); } catch (e) { console.error(e); } });
+    });
+    dibujarVida();
+  }
+
+  // ---------- Durabilidad de los anuncios ----------
+  let vidaSel = null, vidaTodos = false;
+  function dibujarVida() {
+    const tl = $('vida-tl'), det = $('vida-det');
+    if (fallaEn(tl, ['vida_ads']) !== 'ok') { det.replaceChildren(); return; }
+    const p = dash.params();
+    const orden = $('vida-orden').value, est = $('vida-estado').value;
+    let ads = dash.data('vida_ads').data.filter((a) => a.fin >= p.desde && a.inicio <= p.hasta && (!paisSel || a.pais === paisSel) && (!est || (est === 'act' ? a.activo : !a.activo)));
+    const ord = { ventas: (a, b) => b.ventas_cop - a.ventas_cop, dias: (a, b) => b.dias_vida - a.dias_vida, recientes: (a, b) => b.inicio.localeCompare(a.inicio), roas: (a, b) => (b.roas || 0) - (a.roas || 0) };
+    ads.sort(ord[orden] || ord.ventas);
+    const total = ads.length;
+    if (!vidaTodos) ads = ads.slice(0, 15);
+    $('vida-mas').hidden = total <= 15; $('vida-mas').textContent = vidaTodos ? 'Ver solo los 15 primeros' : 'Ver los ' + num.format(total) + ' anuncios';
+    const vivos = dash.data('vida_ads').data.filter((a) => !a.activo && a.dias_vida > 0);
+    const prom = vivos.length ? vivos.reduce((s, a) => s + a.dias_vida, 0) / vivos.length : null;
+    $('vida-nota').textContent = 'Anuncios que pautaron ' + (p.desde === p.hasta ? 'el ' + fLarga(p.desde) : 'entre el ' + fLarga(p.desde) + ' y el ' + fLarga(p.hasta)) + (paisSel ? ' en ' + paisSel : '') + '. Cada cuadro es un día de su vida, desde que empezó a pautar hasta que se apagó.' + (prom ? ' Los anuncios ya apagados duraron en promedio ' + dec.format(prom).replace(/,00$/, '') + ' días.' : '') + ' Toca uno para ver su curva.';
+    tl.replaceChildren();
+    if (!ads.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún anuncio pautó en este periodo.'; tl.appendChild(e); det.replaceChildren(); return; }
+    if (vidaSel && !ads.some((a) => a.ad_id === vidaSel)) vidaSel = null;
+    const maxDias = Math.max(...ads.map((a) => a.dias_vida));
+    ads.forEach((a) => {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'vida-row' + (vidaSel === a.ad_id ? ' on' : '');
+      const lb = document.createElement('div'); lb.className = 'vida-lb';
+      const n1 = document.createElement('b'); n1.textContent = a.anuncio || a.ad_id;
+      const n2 = document.createElement('span'); n2.textContent = a.campana + ' · ' + fCorta(a.inicio) + ' → ' + (a.activo ? 'hoy' : fCorta(a.fin));
+      lb.append(n1, n2);
+      const st = document.createElement('div'); st.className = 'vida-strip';
+      st.style.gridTemplateColumns = 'repeat(' + maxDias + ', minmax(0, 1fr))';
+      const pk = Math.max(1, ...a.serie.map((x) => x.ventas_cop));
+      a.serie.forEach((x, i) => {
+        const c = document.createElement('i');
+        if (x.ventas_cop > 0) { c.style.background = '#F5B800'; c.style.opacity = String(0.35 + 0.65 * (x.ventas_cop / pk)); }
+        else if (x.gasto > 0) c.style.background = tc('#2B3A66');
+        else c.style.background = tc('rgba(255,255,255,.04)');
+        if (a.activo && i === a.serie.length - 1) c.className = 'vivo';
+        c.title = fLarga(x.fecha) + ' · ' + num.format(x.ventas_n) + ' ventas · ' + cop.format(x.ventas_cop) + ' · pauta ' + cop.format(Math.round(x.gasto * 1.19));
+        st.appendChild(c);
+      });
+      const nums = document.createElement('div'); nums.className = 'vida-n';
+      const d1 = document.createElement('b'); d1.textContent = num.format(a.dias_vida) + (a.dias_vida === 1 ? ' día' : ' días');
+      const d2 = document.createElement('span'); d2.className = a.ganancia >= 0 ? 'ag-pos' : 'ag-neg'; d2.textContent = num.format(a.ventas_n) + ' ventas · ROAS ' + fmt('roas', a.roas);
+      nums.append(d1, d2);
+      const pill2 = document.createElement('span'); pill2.className = 'vida-est ' + (a.activo ? 'act' : 'off'); pill2.textContent = a.estado;
+      row.append(lb, st, nums, pill2);
+      row.addEventListener('click', () => { vidaSel = vidaSel === a.ad_id ? null : a.ad_id; dibujarVida(); });
+      tl.appendChild(row);
+    });
+    // Detalle del anuncio elegido
+    det.replaceChildren();
+    const a = ads.find((x) => x.ad_id === vidaSel);
+    if (!a) return;
+    const box = document.createElement('div'); box.className = 'cd-box vida-box';
+    const h = document.createElement('div'); h.className = 'cd-h'; const t1 = document.createElement('b'); t1.textContent = a.anuncio + ' · ' + a.ad_id; const t2 = document.createElement('span'); t2.textContent = a.campana + ' · ' + a.pais; h.append(t1, t2); box.appendChild(h);
+    const k = document.createElement('div'); k.className = 'vida-kpis';
+    [['Vida', num.format(a.dias_vida) + ' días', fCorta(a.inicio) + ' → ' + (a.activo ? 'sigue activo' : 'se apagó el ' + fCorta(a.fin))], ['Primera venta', a.primera_venta ? 'día ' + num.format(a.dias_a_primera_venta) : '—', a.primera_venta ? fLarga(a.primera_venta) : 'nunca vendió'], ['Mejor día', a.pico_fecha ? 'día ' + num.format(a.pico_dia) : '—', a.pico_fecha ? fLarga(a.pico_fecha) + ' · ' + cop.format(a.pico_cop) : ''], ['Ventas', num.format(a.ventas_n), cop.format(a.ventas_cop)], ['Utilidad', cop.format(a.ganancia), 'ROAS ' + fmt('roas', a.roas)]].forEach(([l, v, sub]) => {
+      const c = document.createElement('div'); const x1 = document.createElement('span'); x1.textContent = l; const x2 = document.createElement('b'); x2.textContent = v; const x3 = document.createElement('em'); x3.textContent = sub; if (l === 'Utilidad') x2.className = a.ganancia >= 0 ? 'ag-pos' : 'ag-neg'; c.append(x1, x2, x3); k.appendChild(c);
+    });
+    box.appendChild(k);
+    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+    const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
+    const serie = a.serie.map((x) => ({ ...x, gasto_iva: Math.round(x.gasto * 1.19), ganancia: Math.round(x.ventas_cop - x.gasto * 1.19), roas: x.gasto > 0 ? Math.round((x.ventas_cop / (x.gasto * 1.19)) * 100) / 100 : null }));
+    requestAnimationFrame(() => { try { combo(ch, serie, 260); } catch (e) { console.error(e); } });
+    // Lectura del ciclo de vida
+    const lec = document.createElement('div'); lec.className = 'ag-lectura'; const lb2 = document.createElement('b'); lb2.textContent = 'LECTURA'; const sp = document.createElement('span'); lec.append(lb2, sp);
+    const tramo = (arr) => { const g = arr.reduce((s, x) => s + x.gasto_iva, 0), v = arr.reduce((s, x) => s + x.ventas_cop, 0); return g > 0 ? v / g : null; };
+    const ult = serie.filter((x) => x.gasto > 0).slice(-3), prim = serie.filter((x) => x.gasto > 0).slice(0, 3);
+    const rU = tramo(ult), rP = tramo(prim);
+    let txt = a.primera_venta ? 'Empezó a vender el día ' + num.format(a.dias_a_primera_venta) + ' y tuvo ventas ' + num.format(a.dias_con_ventas) + ' de ' + num.format(a.dias_vida) + ' días.' : 'No registró ventas en ' + num.format(a.dias_vida) + ' días.';
+    if (a.pico_fecha) txt += ' Su mejor momento fue el día ' + num.format(a.pico_dia) + ' (' + fLarga(a.pico_fecha) + ').';
+    if (serie.filter((x) => x.gasto > 0).length >= 6 && rU !== null && rP !== null) txt += rU < rP * 0.7 ? ' En sus últimos 3 días el ROAS cayó a ' + dec.format(rU) + 'x (empezó en ' + dec.format(rP) + 'x): ' + (a.activo ? 'se está desgastando.' : 'se apagó desgastado.') : rU >= 2 ? ' Sus últimos 3 días siguen fuertes (ROAS ' + dec.format(rU) + 'x).' : ' Sus últimos 3 días: ROAS ' + dec.format(rU) + 'x.';
+    sp.textContent = txt; box.appendChild(lec);
+    det.appendChild(box);
+  }
+
+  const fpGuardadas = {};
+  // Pone el título «Producto» en la columna nueva de la hoja (una sola vez por sesión)
+  const titulosPuestos = {};
+  const ponerTitulo = async (celda, texto) => { if (titulosPuestos[celda]) return; await escribir('update_values', { range: celda, values: [[texto || 'Producto']] }); titulosPuestos[celda] = true; };
+  const valProd = (pr) => ({ arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[pr] || 'Arte');
+  let fpFiltro = 'si', mcFiltro = 'act';
+  $('fp-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { fpFiltro = b.dataset.f; dibujarPaginas(); } });
+  $('mc-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { mcFiltro = b.dataset.f; dibujarMsgCampanas(); } });
+  let pxFiltro = 'todas';
+  $('px-filtro').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) { pxFiltro = b.dataset.f; dibujarPixeles(); } });
+  // Pixel: cada fan page con su propio pixel (columnas F «Pixel ID» y G «Pixel» de la pestaña Fan_pages)
+  function dibujarPixeles() {
+    const P = dash.data('paginas_uso'), t = $('t-pixel');
+    if (P.status !== 'ok') return;
+    document.querySelectorAll('#px-filtro [data-f]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === pxFiltro)));
+    const usos = {}; P.data.forEach((x) => { if (x.pixel_id) (usos[x.pixel_id] = usos[x.pixel_id] || []).push(x.pagina); });
+    const sinPauta = P.data.filter((x) => !x.pixel_id && x.pautando === 'Sí').length, sinPx = P.data.filter((x) => !x.pixel_id).length, rep = Object.values(usos).filter((a) => a.length > 1).length;
+    $('px-resumen').textContent = (P.data.length - sinPx) + ' de ' + P.data.length + ' páginas tienen pixel.' + (sinPauta ? ' ⚠ ' + sinPauta + (sinPauta === 1 ? ' página pautando no tiene' : ' páginas pautando no tienen') + ' pixel.' : '') + (rep ? ' ⚠ Hay ' + rep + (rep === 1 ? ' pixel repetido' : ' pixeles repetidos') + ' en varias páginas.' : '');
+    const filas = P.data.filter((x) => pxFiltro === 'todas' || !x.pixel_id).sort((x, y) => (!y.pixel_id && y.pautando === 'Sí') - (!x.pixel_id && x.pautando === 'Sí') || (y.pautando === 'Sí') - (x.pautando === 'Sí') || x.pagina.localeCompare(y.pagina));
+    tabla(t, [['pagina', 'Página'], ['pautando', 'Pautando ahora'], ['pixel_nombre', 'Nombre del pixel'], ['pixel_id', 'ID del pixel'], ['px_estado', 'Estado'], ['px_guardar', '']], filas, { key: 'page_id', celda: (td, c, f) => {
+      if (c === 'pautando') { const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.pautando === 'Sí' ? 'r-Escalar' : 'r-Sin'); sp.textContent = f.pautando; td.appendChild(sp); return true; }
+      if (c === 'pixel_nombre' || c === 'pixel_id') {
+        const i = document.createElement('input'); i.className = 'ag-in'; i.dataset.px = c; i.value = f[c] || ''; i.style.minWidth = c === 'pixel_id' ? '170px' : '150px';
+        if (c === 'pixel_id') { i.inputMode = 'numeric'; i.placeholder = 'Ej. 1234567890123456'; } else i.placeholder = 'Ej. Pixel ' + f.pagina;
+        i.setAttribute('aria-label', (c === 'pixel_id' ? 'ID del pixel de ' : 'Nombre del pixel de ') + f.pagina); td.appendChild(i); return true;
+      }
+      if (c === 'px_estado') {
+        const sp = document.createElement('span'); const otras = f.pixel_id ? usos[f.pixel_id].filter((n) => n !== f.pagina) : [];
+        if (!f.pixel_id) { sp.className = 'ag-pill ' + (f.pautando === 'Sí' ? 'r-Apagar' : 'r-Sin'); sp.textContent = f.pautando === 'Sí' ? 'Falta pixel' : 'Sin pixel'; }
+        else if (otras.length) { sp.className = 'ag-pill r-Mantener'; sp.textContent = 'Repetido'; const w = document.createElement('div'); w.className = 'fp-aviso'; w.textContent = 'También en ' + otras.join(', '); td.append(sp, w); return true; }
+        else { sp.className = 'ag-pill r-Escalar'; sp.textContent = '✓ Propio'; }
+        td.appendChild(sp); return true;
+      }
+      if (c === 'px_guardar') {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = 'Guardar';
+        b.addEventListener('click', async () => {
+          const tr = b.closest('tr'), id = (tr.querySelector('[data-px="pixel_id"]').value || '').replace(/\D/g, ''), nom = (tr.querySelector('[data-px="pixel_nombre"]').value || '').trim();
+          if (id && (id.length < 10 || id.length > 20)) { avisar('px-msg', 'El ID del pixel son solo números (normalmente 15 o 16). Revisa el de ' + f.pagina + '.', false); return; }
+          if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('px-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); return; }
+          b.disabled = true; avisar('px-msg', 'Guardando…', true);
+          try {
+            if (!titulosPuestos['Fan_pages!F1:G1']) { await escribir('update_values', { range: 'Fan_pages!F1:G1', values: [['Pixel ID', 'Pixel']] }); titulosPuestos['Fan_pages!F1:G1'] = true; }
+            const idTxt = id ? "'" + id : ''; // como texto: Sheets redondea números de más de 15 dígitos
+            if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!F' + f.fila_asig + ':G' + f.fila_asig, values: [[idTxt, nom]] });
+            else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:G1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', { arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[f.producto_asig] || '', idTxt, nom]] }); }
+            const otra = id && usos[id] ? usos[id].filter((n) => n !== f.pagina) : [];
+            avisar('px-msg', id ? 'Pixel de ' + f.pagina + ' guardado.' + (otra.length ? ' Ojo: ese pixel también está en ' + otra.join(', ') + '.' : '') : f.pagina + ' quedó sin pixel.', !otra.length);
+            dash.refresh('fan_pages');
+          } catch (e) { avisar('px-msg', textoError(e), false); b.disabled = false; }
+        });
+        td.appendChild(b); return true;
+      }
+      return false;
+    } });
+  }
+  function dibujarPaginas() {
+    const P = dash.data('paginas_uso');
+    try { dibujarPixeles(); } catch (e) { console.error(e); }
+    const t = $('t-paginas');
+    if (fallaEn(t, ['paginas_uso']) === 'ok' || P.status === 'ok') {
+      document.querySelectorAll('#fp-filtro [data-f]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === fpFiltro)));
+      tabla(t, [['pagina', 'Página'], ['producto_asig', 'Producto'], ['pais_asignado', 'País de la página'], ['cuenta', 'Cuenta publicitaria'], ['pautando', 'Pautando ahora'], ['campanas', 'Campañas'], ['paises', 'Países']],
+        P.data.filter((x) => fpFiltro === 'todas' || (fpFiltro === 'si') === (x.pautando === 'Sí')).sort((x, y) => (y.pautando === 'Sí') - (x.pautando === 'Sí') || x.pagina.localeCompare(y.pagina)),
+        { key: 'page_id', celda: (td, c, f) => {
+          if (c === 'pautando') { const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.pautando === 'Sí' ? 'r-Escalar' : 'r-Sin'); sp.textContent = f.pautando; td.appendChild(sp); return true; }
+          if (c === 'campanas') { td.textContent = f.campanas || '—'; td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; return true; }
+          if (c === 'producto_asig') {
+            const se = document.createElement('select'); se.className = 'ag-sel fp-pais'; se.setAttribute('aria-label', 'Producto de ' + f.pagina);
+            se.appendChild(new Option('— Elegir —', '')); [['Arte', 'Arte'], ['Peque', 'Peque'], ['Ambos', 'Ambos (Peque/Arte)']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
+            se.value = { arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[f.producto_asig] || '';
+            se.addEventListener('change', async () => {
+              se.disabled = true;
+              try {
+                if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('fp-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); se.disabled = false; return; }
+                await ponerTitulo('Fan_pages!E1');
+                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!E' + f.fila_asig, values: [[se.value]] });
+                else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:E1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', se.value]] }); }
+                avisar('fp-msg', f.pagina + (se.value ? ' quedó para ' + (se.value === 'Ambos' ? 'Peque y Arte' : se.value) + '.' : ' quedó sin producto elegido.'), true);
+                dash.refresh('fan_pages');
+              } catch (e) { avisar('fp-msg', textoError(e), false); se.disabled = false; se.value = { arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[f.producto_asig] || ''; }
+            });
+            td.appendChild(se); return true;
+          }
+          if (c === 'pais_asignado') {
+            const se = document.createElement('select'); se.className = 'ag-sel fp-pais'; se.setAttribute('aria-label', 'País de ' + f.pagina);
+            const PA = dash.data('paises'); const lista = PA.status === 'ok' ? [...new Set(PA.data.map((x) => x.pais))] : [];
+            se.appendChild(new Option('— Sin asignar —', '')); [...new Set([...lista, ...(f.pais_asignado && !lista.includes(f.pais_asignado) ? [f.pais_asignado] : [])])].forEach((x) => se.appendChild(new Option(x, x)));
+            se.value = f.pais_asignado || '';
+            se.addEventListener('change', async () => {
+              se.disabled = true;
+              try {
+                const fila = [f.page_id, f.pagina, se.value, '', { arte: 'Arte', peque: 'Peque', ambos: 'Ambos' }[f.producto_asig] || ''];
+                if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('fp-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); se.disabled = false; return; }
+                if (!f.fila_asig) fpGuardadas[f.page_id] = true;
+                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!A' + f.fila_asig + ':C' + f.fila_asig, values: [fila.slice(0, 3)] });
+                else await escribir('append_values', { range: 'Fan_pages!A1:E1', values: [fila] });
+                avisar('fp-msg', f.pagina + (se.value ? ' quedó dedicada a ' + se.value + '.' : ' quedó sin país asignado.'), true);
+                dash.refresh('fan_pages');
+              } catch (e) { avisar('fp-msg', textoError(e), false); se.disabled = false; se.value = f.pais_asignado || ''; }
+            });
+            td.appendChild(se);
+            const otros = f.paises ? f.paises.split(', ').filter((x) => x && x !== 'Otro' && f.pais_asignado && x !== f.pais_asignado) : [];
+            if (otros.length) { const w = document.createElement('div'); w.className = 'fp-aviso'; w.textContent = 'También pauta en ' + otros.join(', '); td.appendChild(w); }
+            return true;
+          }
+          return false;
+        } });
+    }
+    const N = dash.data('numeros_uso');
+    const tn = $('t-numeros');
+    if (N.status !== 'ok') { tn.replaceChildren(); return; }
+    $('numeros-vacio').hidden = N.data.length > 0;
+    if (!enEdicion) { $('n-codigo').value = siguienteCodigo(); if (!$('n-inicio').value) $('n-inicio').value = HOY; }
+    dibujarMsgCampanas(); dibujarMsgDias();
+    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['operador', 'Operador'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], N.data, {
+      key: 'codigo',
+      celda: (td, c, f) => {
+        if (c === 'producto') {
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Producto de ' + f.codigo);
+          [['Arte', 'Arte'], ['Peque', 'Peque'], ['Ambos', 'Ambos (Peque/Arte)']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
+          const antes = valProd(window.idealabProducto.prodNum(f)); se.value = antes;
+          se.addEventListener('change', async () => {
+            se.disabled = true;
+            try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'Peque y Arte' : se.value) + '.', true); dash.refresh('numeros'); }
+            catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
+            se.disabled = false;
+          });
+          td.appendChild(se); return true;
+        }
+        if (c === 'operador') {
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Operador de ' + f.codigo);
+          llenarOperadores(se, f.operador);
+          const antes = se.value;
+          se.addEventListener('change', async () => {
+            se.disabled = true;
+            try { await ponerTitulo('Numeros!L1', 'Operador'); await escribir('update_values', { range: 'Numeros!L' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + (se.value ? ' quedó con operador ' + se.value + '.' : ' quedó sin operador.'), true); dash.refresh('numeros'); }
+            catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
+            se.disabled = false;
+          });
+          td.appendChild(se); return true;
+        }
+        if (c === 'estado') {
+          const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.estado === 'ACTIVO' ? 'r-Escalar' : f.estado === 'CALENTAMIENTO' ? 'r-Mantener' : f.estado === 'BLOQUEADO' ? 'r-Apagar' : 'r-Sin'); sp.textContent = f.estado || '—'; td.appendChild(sp);
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'margin-left:6px;padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Cambiar estado de ' + f.codigo);
+          ['CALENTAMIENTO', 'ACTIVO', 'SIN USO', 'PAUSADO', 'BLOQUEADO'].forEach((o) => se.appendChild(new Option(o, o))); se.value = f.estado_hoja || 'CALENTAMIENTO';
+          se.addEventListener('change', () => cambiarEstado(f, se.value, se)); td.appendChild(se);
+          return true;
+        }
+        if (c === 'msg_hoy' || c === 'msg_rango') {
+          const v = f[c]; td.textContent = v === null || v === undefined ? '—' : (f.msg_fuente === 'pagina' ? '≈ ' : '') + num.format(v);
+          td.title = f.msg_fuente === 'numero' ? 'Conversaciones con mensajes iniciadas de los anuncios que mandan a este número' : 'Ningún anuncio detectado manda a este número';
+          return true;
+        }
+        if (c === 'pagina') { td.textContent = f.pagina || '—'; if (f.pais_pagina) { const s2 = document.createElement('div'); s2.className = 'fp-aviso'; s2.textContent = 'Página de ' + f.pais_pagina; td.appendChild(s2); } return true; }
+        if (c === 'inicio') { td.textContent = /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) ? fLarga(f.inicio) + ' ' + f.inicio.slice(0, 4) : f.inicio || '—'; return true; }
+        if (c === 'campanas') {
+          const MC = dash.data('meta_campanas'); const nom = {}; if (MC.status === 'ok') MC.data.forEach((x) => { nom[x.campana_id] = x.campana; });
+          td.textContent = f.campanas || '—';
+          td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; return true;
+        }
+        if (c === 'disponible') { td.textContent = f.disponible; td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; td.className = /^Sí/.test(f.disponible) ? 'ag-pos' : /^No|Bloq/.test(f.disponible) ? 'ag-neg' : 'ag-gold'; return true; }
+        if (c === 'editar') { const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Editar'; bt.addEventListener('click', () => editarNumero(f)); td.appendChild(bt); return true; }
+        return false;
+      },
+    });
+  }
+
+  // Conversaciones por campaña, con el número al que manda cada una (detectado de Meta)
+  const dibujarMsgCampanas = () => {
+    const t = $('t-msg-camp'); if (!t) return;
+    const M = dash.data('msg_campanas');
+    document.querySelectorAll('#mc-filtro [data-f]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === mcFiltro)));
+    if (M.status !== 'ok') { t.replaceChildren(); return; }
+    const filas = M.data.filter((x) => mcFiltro === 'todas' || (mcFiltro === 'act') === (x.estado === 'ACTIVE'));
+    $('mc-vacio').hidden = filas.length > 0;
+    const dg = window.idealabWaDiag, sinDet = M.data.filter((x) => !x.detectado && (x.conv_rango || x.conv_hoy)).length;
+    $('mc-nota').textContent = 'La misma columna de Meta Ads. El número sale solo si el nombre de la campaña, del conjunto o del anuncio lleva su código (por ejemplo «CHILE_VD5 QR B3»); si no, elígelo una vez en la lista.' + (sinDet ? ' Faltan ' + sinDet + ' campaña' + (sinDet > 1 ? 's' : '') + ' con mensajes.' : '');
+    tabla(t, [['campana', 'Campaña'], ['estado', 'Estado'], ['pagina', 'Fan page'], ['numero', 'Número'], ['conv_hoy', 'Conversaciones hoy', 'num'], ['conv_rango', 'Conversaciones del periodo', 'num']], filas, {
+      key: 'campana_id',
+      celda: (td, c, f) => {
+        if (c === 'estado') { td.textContent = f.estado === 'ACTIVE' ? 'Activa' : f.estado ? 'Apagada' : '—'; td.className = f.estado === 'ACTIVE' ? 'ag-pos' : 'x'; return true; }
+        if (c === 'pagina') { td.textContent = f.pagina || '—'; return true; }
+        if (c === 'numero') {
+          if (f.detectado && f.fuente !== 'manual') { td.textContent = f.numero; td.className = 'ag-gold'; td.style.whiteSpace = 'normal'; return true; }
+          const NN = dash.data('numeros'); if (NN.status !== 'ok') { td.textContent = f.numero; return true; }
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:12px'; se.setAttribute('aria-label', 'Número de ' + f.campana);
+          se.appendChild(new Option('¿A qué número?', ''));
+          NN.data.forEach((n) => se.appendChild(new Option(n.codigo + ' · ' + (n.numero || n.celular), n.codigo)));
+          se.value = f.fuente === 'manual' ? f.numero : '';
+          se.addEventListener('change', () => asignarCampana(f, se.value, se));
+          td.appendChild(se); return true;
+        }
+        if (c === 'conv_hoy' || c === 'conv_rango') { td.textContent = num.format(f[c] || 0); return true; }
+        return false;
+      },
+    });
+  };
+
+  async function asignarCampana(f, codigo, se) {
+    const N = dash.data('numeros'); if (N.status !== 'ok') return;
+    const id = String(f.campana_id), cambios = [];
+    N.data.forEach((n) => {
+      const l = new Set(n.campanas_asig || []), tenia = l.has(id);
+      if (n.codigo === codigo) l.add(id); else l.delete(id);
+      if (tenia !== l.has(id)) cambios.push({ fila: n.fila, v: [...l].join(', ') });
+    });
+    se.disabled = true; avisar('mc-msg', 'Guardando…', true);
+    try {
+      for (const c of cambios) await escribir('update_values', { range: 'Numeros!J' + c.fila, values: [[c.v]] });
+      avisar('mc-msg', codigo ? f.campana + ' cuenta ahora para ' + codigo + '.' : f.campana + ' quedó sin número.', true);
+      dash.refresh('numeros');
+    } catch (e) { avisar('mc-msg', textoError(e), false); }
+    se.disabled = false;
+  }
+
+  // Mensajes en el tiempo: una línea por número
+  const sumarDias = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const diasDe = (desde, hasta) => { const o = []; for (let f = desde; f <= hasta && o.length < 400; f = sumarDias(f, 1)) o.push(f); return o; };
+  // Barras de mensajes por día con la línea de promedio de 3 días (mismo estilo de Gráficas)
+  const barrasMsg = (caja, serie, alto) => {
+    caja.replaceChildren();
+    const W = Math.max(caja.clientWidth, 300), H = alto || 240, m = { t: 22, r: 16, b: 30, l: 44 };
+    const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+    const x = d3.scaleBand(serie.map((d) => d.fecha), [m.l, W - m.r]).padding(0.28);
+    const y = d3.scaleLinear([0, Math.max(5, d3.max(serie, (d) => d.v) || 0)], [H - m.b, m.t]).nice();
+    svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => num.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    const cada = Math.ceil(serie.length / Math.max(1, Math.floor((W - m.l - m.r) / 52)));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(serie.filter((d, i) => i % cada === 0).map((d) => d.fecha)).tickFormat(fCorta).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+    const bw = Math.min(34, x.bandwidth());
+    const g = svg.append('g');
+    serie.forEach((d) => {
+      const cx = x(d.fecha) + x.bandwidth() / 2;
+      g.append('rect').attr('x', cx - bw / 2).attr('width', bw).attr('y', y(d.v)).attr('height', Math.max(d.v ? 1 : 0, y(0) - y(d.v))).attr('rx', 3).attr('fill', d.fecha === HOY ? '#FFD34D' : '#F5B800');
+      if (serie.length <= 16 && d.v) g.append('text').attr('x', cx).attr('y', y(d.v) - 5).attr('text-anchor', 'middle').attr('fill', tc('#E8EDF7')).attr('font-size', 10.5).text(num.format(d.v));
+    });
+    const prom = serie.map((d, i) => { const w = serie.slice(Math.max(0, i - 2), i + 1); return { fecha: d.fecha, v: w.reduce((a, b) => a + b.v, 0) / w.length }; });
+    if (serie.length >= 3) {
+      const linea = d3.line().x((d) => x(d.fecha) + x.bandwidth() / 2).y((d) => y(d.v)).curve(d3.curveMonotoneX);
+      svg.append('path').attr('d', linea(prom)).attr('fill', 'none').attr('stroke', '#2DD4BF').attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('style', 'filter: drop-shadow(0 0 4px #2DD4BF99)');
+    }
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const [mx] = d3.pointer(ev); const i = Math.max(0, Math.min(serie.length - 1, Math.floor((mx - m.l) / x.step())));
+        const d = serie[i];
+        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fLarga(d.fecha), 'd'], ['Mensajes ' + num.format(d.v), '', '#F5B800'], ['Promedio 3 días ' + dec.format(prom[i].v), '', '#2DD4BF']]);
+      }).on('mouseleave', ocultarTip);
+  };
+  const fijarAtajo = (r) => {
+    let desde = sumarDias(HOY, -9);
+    if (r === 'mes') desde = HOY.slice(0, 8) + '01'; else if (r) desde = sumarDias(HOY, -(Number(r) - 1));
+    $('md-desde').value = desde; $('md-hasta').value = HOY;
+  };
+  const dibujarMsgDias = () => {
+    const grid = $('md-graf'); if (!grid) return;
+    const D = dash.data('msg_dias');
+    if (D.status !== 'ok') { grid.textContent = 'Cargando…'; return; }
+    if (!$('md-desde').value || !$('md-hasta').value) fijarAtajo('10');
+    $('md-desde').max = HOY; $('md-hasta').max = HOY;
+    const sel = $('md-num'), v0 = sel.value;
+    const nums = [...new Set(D.data.map((r) => r.numero))].sort((a, b) => (a[0] === 'B') === (b[0] === 'B') ? a.localeCompare(b, 'es', { numeric: true }) : a[0] === 'B' ? -1 : 1);
+    if (sel.options.length !== nums.length + 1 || nums.some((n, i) => sel.options[i + 1].value !== n)) { sel.replaceChildren(new Option('Todos los números', ''), ...nums.map((n) => new Option(n, n))); sel.value = nums.includes(v0) ? v0 : ''; }
+    let desde = $('md-desde').value, hasta = $('md-hasta').value;
+    if (desde > hasta) [desde, hasta] = [hasta, desde];
+    const dias = diasDe(desde, hasta);
+    const val = {}; D.data.forEach((x) => { val[x.fecha + '|' + x.numero] = x.conversaciones; });
+    const largo = dias.length, anteriores = diasDe(sumarDias(desde, -largo), sumarDias(desde, -1));
+    const N = dash.data('numeros_uso'); const info = {}; if (N.status === 'ok') N.data.forEach((n) => { info[n.codigo] = n; });
+    const tarjeta = (titulo, sub, serie, antes) => {
+      const t = serie.reduce((a, d) => a + d.v, 0);
+      const card = document.createElement('div'); card.className = 'g-mini';
+      const h = document.createElement('div'); h.className = 'g-mini-h';
+      const b = document.createElement('b'); b.textContent = titulo; if (sub) { const s2 = document.createElement('small'); s2.className = 'fp-aviso'; s2.style.marginLeft = '6px'; s2.textContent = sub; b.appendChild(s2); }
+      const k = document.createElement('span');
+      const kt = document.createElement('em'); kt.className = 'ag-gold'; kt.textContent = num.format(t) + ' mensajes';
+      const kc = document.createElement('em');
+      if (largo === 2) kc.textContent = 'hoy ' + num.format(serie[1].v) + ' · ayer ' + num.format(serie[0].v);
+      else if (antes) { const pc = Math.round(((t - antes) / antes) * 100); kc.className = pc >= 0 ? 'ag-pos' : 'ag-neg'; kc.textContent = (pc >= 0 ? '+' : '') + pc + '% vs ' + largo + ' días antes'; }
+      k.append(kt, kc); h.append(b, k); card.appendChild(h);
+      const ch = document.createElement('div'); ch.className = 'ag-chart g-mini-c'; card.appendChild(ch);
+      grid.appendChild(card);
+      requestAnimationFrame(() => { try { barrasMsg(ch, serie, sel.value ? 300 : 230); } catch (e) { console.error(e); } });
+    };
+    grid.replaceChildren();
+    const elegidos = (sel.value ? [sel.value] : nums).filter((n) => sel.value || dias.some((f) => val[f + '|' + n]));
+    $('md-nota').textContent = 'Conversaciones con mensajes iniciadas de cada número, del ' + fLarga(desde) + ' al ' + fLarga(hasta) + '.';
+    if (!elegidos.length) { const d = document.createElement('p'); d.className = 'ag-empty'; d.textContent = 'No hay mensajes en estas fechas.'; grid.appendChild(d); return; }
+    if (!sel.value && elegidos.length > 1) tarjeta('Todos los números', '', dias.map((f) => ({ fecha: f, v: elegidos.reduce((a, n) => a + (val[f + '|' + n] || 0), 0) })), anteriores.reduce((a, f) => a + nums.reduce((b, n) => b + (val[f + '|' + n] || 0), 0), 0));
+    elegidos.forEach((n) => tarjeta(n, info[n] ? [info[n].numero, info[n].pagina].filter(Boolean).join(' · ') : '', dias.map((f) => ({ fecha: f, v: val[f + '|' + n] || 0 })), anteriores.reduce((a, f) => a + (val[f + '|' + n] || 0), 0)));
+  };
+  $('md-rango').addEventListener('change', () => { const r = $('md-rango').value; if (r) { fijarAtajo(r); $('md-rango').value = ''; } dibujarMsgDias(); });
+  ['md-num', 'md-desde', 'md-hasta'].forEach((id) => $(id).addEventListener('change', dibujarMsgDias));
+
+  // ---------- Comprobantes: colores de bandera y qué se muestra por país ----------
+  const MSJ_GRACIAS = '¡Gracias por ser parte de IdeaLab! Para nosotros eres importante.';
+  // Países cuyo comprobante muestra la utilidad del país; en los demás solo va el % y lo que se le paga
+  const PAISES_CON_UTILIDAD = ['chile'];
+  const sinTilde = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const verUtilidadEnComprobante = (pais) => PAISES_CON_UTILIDAD.includes(sinTilde(pais));
+  const BANDERAS = {
+    chile: { c: ['#0039A6', '#FFFFFF', '#D52B1E'], acento: '#E8403A', pdf: [[0, 57, 166], [255, 255, 255], [213, 43, 30]], ac: [232, 64, 58] },
+    mexico: { c: ['#006847', '#FFFFFF', '#CE1126'], acento: '#1FA37A', pdf: [[0, 104, 71], [255, 255, 255], [206, 17, 38]], ac: [0, 140, 96] },
+    argentina: { c: ['#74ACDF', '#FFFFFF', '#74ACDF'], acento: '#F6B40E', pdf: [[116, 172, 223], [255, 255, 255], [116, 172, 223]], ac: [74, 140, 205], sol: [246, 180, 14] },
+    colombia: { c: ['#FCD116', '#003893', '#CE1126'], acento: '#FCD116', pdf: [[252, 209, 22], [0, 56, 147], [206, 17, 38]], ac: [214, 168, 0] },
+    venezuela: { c: ['#FFCC00', '#00247D', '#CF142B'], acento: '#FFCC00', pdf: [[255, 204, 0], [0, 36, 125], [207, 20, 43]], ac: [214, 168, 0], estrellas: true },
+  };
+  const estrella = (cx, cy, r) => { let d = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.4 : r; d += (i ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(2) + ' ' + (cy + rr * Math.sin(a)).toFixed(2); } return d + 'Z'; };
+  // Banderas dibujadas (SVG fijo, 30×20)
+  const SVG_BANDERA = {
+    chile: '<rect width="30" height="10" fill="#fff"/><rect y="10" width="30" height="10" fill="#D52B1E"/><rect width="10" height="10" fill="#0039A6"/><path d="' + estrella(5, 5, 3) + '" fill="#fff"/>',
+    mexico: '<rect width="10" height="20" fill="#006847"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#CE1126"/><circle cx="15" cy="10" r="2.6" fill="#8C6A2F"/>',
+    argentina: '<rect width="30" height="20" fill="#74ACDF"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><circle cx="15" cy="10" r="2.2" fill="#F6B40E"/>',
+    colombia: '<rect width="30" height="10" fill="#FCD116"/><rect y="10" width="30" height="5" fill="#003893"/><rect y="15" width="30" height="5" fill="#CE1126"/>',
+    venezuela: '<rect width="30" height="6.67" fill="#FFCC00"/><rect y="6.67" width="30" height="6.67" fill="#00247D"/><rect y="13.33" width="30" height="6.67" fill="#CF142B"/>' + [...Array(8).keys()].map((i) => { const a = Math.PI * (1.1 + (i * 0.8) / 7); return '<path d="' + estrella(15 + 5.2 * Math.cos(a), 12.4 + 5.2 * Math.sin(a), 0.9) + '" fill="#fff"/>'; }).join(''),
+  };
+  const banderaDe = (pais) => BANDERAS[sinTilde(pais)] || { c: ['#F97316', '#F5B800', '#F97316'], acento: '#F5B800', pdf: [[249, 115, 22], [245, 184, 0], [249, 115, 22]], ac: [245, 184, 0] };
+
+  // ---------- Comprobante en PDF para el proveedor de cuentas ----------
+  let jspdfProm = null;
+  const cargarJsPDF = () => {
+    if (window.jspdf) return Promise.resolve(window.jspdf);
+    if (!jspdfProm) jspdfProm = new Promise((ok, mal) => {
+      const fuentes = ['jspdf.umd.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
+      const probar = (i) => {
+        if (i >= fuentes.length) { jspdfProm = null; mal(new Error('No se pudo cargar el generador de PDF (revisa la conexión).')); return; }
+        const sc = document.createElement('script'); sc.src = fuentes[i];
+        sc.onload = () => (window.jspdf ? ok(window.jspdf) : probar(i + 1)); sc.onerror = () => { sc.remove(); probar(i + 1); };
+        document.head.appendChild(sc);
+      };
+      probar(0);
+    });
+    return jspdfProm;
+  };
+  let logoProm = null;
+  const cargarLogo = () => {
+    if (!logoProm) logoProm = fetch('logo-3d.png').then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(b); }) : null)).catch(() => null);
+    return logoProm;
+  };
+  // jsPDF con letra estándar no trae el signo menos ni algunos espacios: se reemplazan
+  const txtPDF = (t) => String(t ?? '').replace(/−/g, '-').replace(/[  ]/g, ' ').replace(/[–—]/g, '-');
+  const comprobantePDF = async (r) => {
+    // Nunca con la copia guardada en el equipo: solo con los datos recién traídos del Excel y de Meta
+    if (document.body.dataset.copia || document.body.classList.contains('cargando')) throw new Error('Espera a que terminen de actualizarse los datos (o toca «Actualizar») y vuelve a generar el PDF.');
+    const [{ jsPDF }, logo] = await Promise.all([cargarJsPDF(), cargarLogo()]);
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 18;
+    const NAVY = [11, 21, 48], NAVY2 = [20, 34, 72], INK = [24, 31, 48], MUTED = [104, 114, 138], LINE = [226, 230, 238], SOFT = [246, 247, 251];
+    const fl = banderaDe(r.pais), AC = fl.ac;
+    const claro = (c, t) => c.map((v) => Math.round(v + (255 - v) * t));
+    const local = r.moneda && r.moneda !== 'COP';
+    const conUtil = verUtilidadEnComprobante(r.pais);
+    const num_ = 'CP-' + String(r.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + sinTilde(r.pais).replace(/[^a-z]/g, '').slice(0, 3).toUpperCase();
+    const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+    const mesTxt = r.desde ? MESES_L[Number(r.desde.slice(5, 7)) - 1] + ' ' + r.desde.slice(0, 4) : '';
+    const periodoTxt = r.tipo === 'Mes' ? mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1) : (/Q1$/.test(r.periodo) ? '1.ª' : '2.ª') + ' quincena de ' + mesTxt;
+    const estrellaPDF = (cx, cy, rad, color) => { const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? rad * 0.4 : rad; pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]); } doc.setFillColor(...color); const seg = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]); doc.lines(seg, pts[0][0], pts[0][1], [1, 1], 'F', true); };
+    // Bandera vectorial del país (x, y, ancho)
+    const banderaPDF = (x, y, w) => {
+      const h = (w * 2) / 3, k = sinTilde(r.pais);
+      const rect = (c, rx, ry, rw, rh) => { doc.setFillColor(...c); doc.rect(x + rx, y + ry, rw, rh, 'F'); };
+      if (k === 'chile') { rect([255, 255, 255], 0, 0, w, h / 2); rect([213, 43, 30], 0, h / 2, w, h / 2); rect([0, 57, 166], 0, 0, w / 3, h / 2); estrellaPDF(x + w / 6, y + h / 4, h / 7, [255, 255, 255]); }
+      else if (k === 'mexico') { rect([0, 104, 71], 0, 0, w / 3, h); rect([255, 255, 255], w / 3, 0, w / 3, h); rect([206, 17, 38], (2 * w) / 3, 0, w / 3, h); doc.setFillColor(140, 106, 47); doc.circle(x + w / 2, y + h / 2, h / 7, 'F'); }
+      else if (k === 'argentina') { rect([116, 172, 223], 0, 0, w, h); rect([255, 255, 255], 0, h / 3, w, h / 3); doc.setFillColor(246, 180, 14); doc.circle(x + w / 2, y + h / 2, h / 8, 'F'); }
+      else if (k === 'colombia') { rect([252, 209, 22], 0, 0, w, h / 2); rect([0, 56, 147], 0, h / 2, w, h / 4); rect([206, 17, 38], 0, (3 * h) / 4, w, h / 4); }
+      else if (k === 'venezuela') { rect([255, 204, 0], 0, 0, w, h / 3); rect([0, 36, 125], 0, h / 3, w, h / 3); rect([207, 20, 43], 0, (2 * h) / 3, w, h / 3); for (let i = 0; i < 8; i++) { const a = Math.PI * (1.1 + (i * 0.8) / 7); estrellaPDF(x + w / 2 + w * 0.17 * Math.cos(a), y + h * 0.62 + w * 0.17 * Math.sin(a), w * 0.03, [255, 255, 255]); } }
+      else { fl.pdf.forEach((c, i) => rect(c, 0, (h / 3) * i, w, h / 3)); }
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.rect(x, y, w, h, 'S');
+    };
+
+    // Encabezado de la marca
+    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 44, 'F');
+    doc.setFillColor(...NAVY2); doc.circle(W - 14, -6, 34, 'F');
+    if (logo) { try { doc.addImage(logo, 'PNG', M, 9, 26, 26); } catch (e) {} }
+    const xT = logo ? M + 32 : M;
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('IdeaLab', xT, 22);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(200, 208, 228); doc.text('Comprobante de pago · Proveedor de cuentas', xT, 29);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...claro(AC, 0.15)); doc.text('COMPROBANTE', W - M, 17, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(230, 234, 245);
+    doc.text('N.º ' + num_, W - M, 24, { align: 'right' }); doc.text('Emitido el ' + emitido, W - M, 30, { align: 'right' });
+    // Franja con los colores de la bandera
+    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 44, W / 3 + 0.2, 3, 'F'); });
+
+    // País
+    let y = 58;
+    banderaPDF(M, y, 21);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK); doc.text(txtPDF(r.pais), M + 27, y + 7.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
+    doc.text(txtPDF(periodoTxt + ' · del ' + fLarga(r.desde) + ' al ' + fLarga(r.hasta) + (r.completo ? '' : ' (en curso, valores provisionales)')), M + 27, y + 13.5);
+
+    // Datos
+    y += 26;
+    const dato = (x, lb, v) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(lb.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...INK); doc.text(txtPDF(v), x, y + 6); };
+    const col = (W - 2 * M) / 3;
+    dato(M, 'Moneda de cobro', r.moneda || 'COP');
+    dato(M + col, 'Porcentaje del proveedor', num.format(r.pct_prov) + ' %');
+    dato(M + col * 2, 'Tasa usada', local && r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—');
+
+    // Conceptos
+    y += 16;
+    const cx = [M, W - M - 62, W - M];
+    doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
+    doc.text('CONCEPTO', cx[0] + 5, y + 6.5); doc.text(local ? r.moneda : 'COP', cx[1], y + 6.5, { align: 'right' }); doc.text(local ? 'COP' : '', cx[2] - 5, y + 6.5, { align: 'right' });
+    y += 10;
+    const filas = [];
+    if (conUtil) filas.push(['Utilidad del país', 'ventas menos gastos del país y pauta de Meta con IVA', local ? fLocal(r.utilidad_local, r.moneda) : cop.format(r.utilidad), local ? cop.format(r.utilidad) : '']);
+    filas.push(['Porcentaje del proveedor', conUtil ? 'sobre la utilidad del país' : 'acordado sobre la utilidad de tu país', num.format(r.pct_prov) + ' %', local ? num.format(r.pct_prov) + ' %' : '']);
+    filas.push(['Comisión del periodo', 'lo que te corresponde', local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision), local ? cop.format(r.comision) : '']);
+    filas.forEach((f, i) => {
+      if (i % 2 === 1) { doc.setFillColor(...SOFT); doc.rect(M, y, W - 2 * M, 14, 'F'); }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[0]), cx[0] + 5, y + 6.2);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(txtPDF(f[1]), cx[0] + 5, y + 10.8);
+      doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[2]), cx[1], y + 8.3, { align: 'right' }); doc.setTextColor(...MUTED); doc.text(txtPDF(f[3]), cx[2] - 5, y + 8.3, { align: 'right' });
+      y += 14; doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
+    });
+
+    // Total a pagar, con el color del país
+    y += 10;
+    const bh = local ? 34 : 26;
+    doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, bh, 3, 3, 'F');
+    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect(M + 3 + ((W - 2 * M - 6) / 3) * i, y, (W - 2 * M - 6) / 3 + 0.1, 1.6, 'F'); });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(200, 208, 228); doc.text('TOTAL A PAGAR', M + 8, y + 10);
+    doc.setFontSize(24); doc.setTextColor(...claro(AC, 0.2)); doc.text(txtPDF(local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision)), M + 8, y + 21.5);
+    if (local) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(230, 234, 245); doc.text(txtPDF('Equivale a ' + cop.format(r.comision)), M + 8, y + 29); }
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(170, 180, 205);
+    doc.text(txtPDF(num.format(r.pct_prov) + ' % · ' + periodoTxt), W - M - 8, y + 10, { align: 'right' });
+
+    // Mensaje de agradecimiento
+    y += bh + 10;
+    doc.setFillColor(...claro(AC, 0.88)); doc.roundedRect(M, y, W - 2 * M, 24, 3, 3, 'F');
+    doc.setFillColor(...AC); doc.rect(M, y, 2.2, 24, 'F');
+    doc.setFillColor(...AC); doc.circle(M + 12, y + 12, 5.2, 'F');
+    doc.setFillColor(255, 255, 255); doc.circle(M + 10.6, y + 10.9, 1.6, 'F'); doc.circle(M + 13.4, y + 10.9, 1.6, 'F'); doc.triangle(M + 9.05, y + 11.4, M + 14.95, y + 11.4, M + 12, y + 14.8, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text(txtPDF('¡Gracias por ser parte de IdeaLab!'), M + 22, y + 10.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...MUTED); doc.text(txtPDF('Para nosotros eres importante.'), M + 22, y + 17.5);
+
+    // Firmas y pie
+    y += 46;
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y, M + 70, y); doc.line(W - M - 70, y, W - M, y);
+    doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('Entrega · IdeaLab', M, y + 5); doc.text('Recibe · Proveedor de ' + txtPDF(r.pais), W - M, y + 5, { align: 'right' });
+    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 294, W / 3 + 0.2, 3, 'F'); });
+    doc.setFillColor(...SOFT); doc.rect(0, 279, W, 15, 'F');
+    doc.setFontSize(8); doc.setTextColor(...MUTED);
+    doc.text(txtPDF('Generado con IdeaLab App · ' + new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }).format(new Date())), M, 288);
+    doc.text(num_, W - M, 288, { align: 'right' });
+    const nombre = 'Comprobante_' + String(r.pais).normalize('NFD').replace(/[^A-Za-z0-9]/g, '') + '_' + String(r.periodo) + '.pdf';
+    return { blob: doc.output('blob'), nombre };
+  };
+  const botonesComprobante = (d, r) => {
+    const fila = document.createElement('div'); fila.className = 'ag-recibo-acc';
+    const msg = document.createElement('span'); msg.className = 'ag-recibo-msg';
+    const mk = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = txt; b.addEventListener('click', async () => { b.disabled = true; const t = b.textContent; b.textContent = 'Generando…'; msg.textContent = ''; try { await fn(await comprobantePDF(r)); } catch (e) { if (e && e.name !== 'AbortError') msg.textContent = String((e && e.message) || e); } b.disabled = false; b.textContent = t; }); fila.appendChild(b); };
+    const bajar = ({ blob, nombre }) => { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+    mk('Descargar PDF', bajar);
+    const prueba = typeof File === 'function' && navigator.canShare ? (() => { try { return navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] }); } catch (e) { return false; } })() : false;
+    if (prueba) mk('Compartir', async ({ blob, nombre }) => { const f = new File([blob], nombre, { type: 'application/pdf' }); await navigator.share({ files: [f], title: 'Comprobante ' + r.pais, text: 'Comprobante de pago · ' + r.pais + ' · ' + fLarga(r.desde) + ' al ' + fLarga(r.hasta) }); });
+    fila.appendChild(msg); d.appendChild(fila);
+  };
+
+  // ---------- Creativos ----------
+  const CR_ESTADOS = ['Sin publicar', 'En testeo', 'Escalado', 'Apagado', 'Murió en testeo'];
+  const CR_CLASE = { 'Sin publicar': 'sp', 'En testeo': 'tt', 'Escalado': 'es', 'Murió en testeo': 'mu', 'Apagado': 'ap', 'Escaló y se apagó': 'ap', 'Subiendo': 'sb' };
+  let crSubiendo = false, crPaisForm = null, crNotaEd = null, crHist = {}, crPlay = null, crEnfEd = null, crPend = [];
+  // El enfoque va al inicio de la columna Nota («Enfoque: … · resto de la nota»), así no hace falta tocar el servidor
+  const crLimpiaEnf = (t) => String(t || '').replace(/[·\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const crNotaCon = (enfoque, nota) => [crLimpiaEnf(enfoque) ? 'Enfoque: ' + crLimpiaEnf(enfoque) : '', String(nota || '').trim()].filter(Boolean).join(' · ');
+  const crQuien = () => { let q = null; try { q = localStorage.getItem('idealab_quien'); } catch (e) {} return q === 'Alejandra Acosta' ? q : 'Anthony Guiñan'; };
+  $('cr-quien-b').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; try { localStorage.setItem('idealab_quien', b.dataset.q); } catch (x) {} dibujar(); });
+  const crDif = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5);
+  // Días en testeo y en escala de un país: testeo va del inicio al día antes de escalar; escala, del día que escaló al fin (o hoy)
+  const crDiasPais = (p) => {
+    const finT = p.escala || (p.fin ? null : null);
+    const test = p.escala ? crDif(p.inicio, p.escala) : crDif(p.inicio, p.fin || HOY) + 1;
+    const esc = p.escala ? crDif(p.escala, p.fin || HOY) + 1 : 0;
+    return { test: Math.max(0, test), esc: Math.max(0, esc), total: crDif(p.inicio, p.fin || HOY) + 1, activo: !p.fin, finT };
+  };
+  const crResultado = (p) => (p.fin ? (p.escala ? 'Escaló y se apagó' : 'Murió en testeo') : p.escala ? 'Escalado' : 'En testeo');
+  const crEstado = (c) => {
+    const ps = c.paises || [];
+    const rd = c.rendimiento;
+    if (!ps.length && rd) return rd.escalado ? (rd.pautando ? 'Escalado' : 'Escaló y se apagó') : rd.pautando ? 'En testeo' : 'Murió en testeo';
+    if (!ps.length) return c.estadoHoja === 'Subiendo' && !c.enlace ? 'Subiendo' : 'Sin publicar';
+    if (ps.some((p) => p.escala && !p.fin)) return 'Escalado';
+    if (ps.some((p) => !p.escala && !p.fin)) return 'En testeo';
+    return ps.some((p) => p.escala) ? 'Apagado' : 'Murió en testeo';
+  };
+  const nDias = (n) => num.format(n) + (n === 1 ? ' día' : ' días');
+  const crMiniatura = (c) => (c.id ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(c.id) + '&sz=w800' : '');
+  // Visor grande para imágenes (y videos a pantalla completa)
+  const crVisor = (() => {
+    const v = document.createElement('div'); v.className = 'cr-visor'; v.hidden = true;
+    const cerrar = document.createElement('button'); cerrar.type = 'button'; cerrar.className = 'cr-visor-x'; cerrar.textContent = '✕'; cerrar.setAttribute('aria-label', 'Cerrar');
+    const cont = document.createElement('div'); cont.className = 'cr-visor-c';
+    const tit = document.createElement('b'); tit.className = 'cr-visor-t';
+    v.append(cerrar, tit, cont); document.body.appendChild(v);
+    const ocultar = () => { v.hidden = true; cont.replaceChildren(); };
+    cerrar.addEventListener('click', ocultar); v.addEventListener('click', (e) => { if (e.target === v) ocultar(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !v.hidden) ocultar(); });
+    return (c) => {
+      cont.replaceChildren(); tit.textContent = c.codigo;
+      if (c.tipo === 'Video') { const f = document.createElement('iframe'); f.src = 'https://drive.google.com/file/d/' + encodeURIComponent(c.id) + '/preview'; f.allow = 'autoplay; fullscreen'; f.allowFullscreen = true; cont.appendChild(f); }
+      else { const im = document.createElement('img'); im.alt = c.codigo; im.referrerPolicy = 'no-referrer'; im.src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(c.id) + '&sz=w2000'; cont.appendChild(im); }
+      v.hidden = false;
+    };
+  })();
+  const crGuardarPais = async (c, p, cambios, msg) => {
+    const d = { ...p, ...cambios };
+    await window.idealabCreativos.enviar({ accion: 'creativos_pais_guardar', id: p.id || '', codigo: c.codigo, pais: d.pais, inicio: d.inicio, escala: d.escala || '', fin: d.fin || '', nota: d.nota || '' });
+    avisar('cr-msg', msg || c.codigo + ' · ' + d.pais + ' guardado.', true);
+    await window.idealabCreativos.recargar();
+  };
+  function formPais(c, p, cont) {
+    const lista = (window.idealabCrMeta && window.idealabCrMeta.lista_paises) || [];
+    const fm = document.createElement('div'); fm.className = 'cr-form';
+    const l0 = document.createElement('label'); l0.textContent = 'País'; const sp = document.createElement('select'); sp.className = 'ag-sel';
+    [...new Set([...lista, ...(p && p.pais && !lista.includes(p.pais) ? [p.pais] : [])])].forEach((x) => sp.appendChild(new Option(x, x))); sp.appendChild(new Option('Otro…', '__otro'));
+    const otro = document.createElement('input'); otro.className = 'ag-in'; otro.placeholder = 'Escribe el país'; otro.hidden = true;
+    sp.value = p ? p.pais : lista[0] || '__otro'; otro.hidden = sp.value !== '__otro';
+    sp.addEventListener('change', () => { otro.hidden = sp.value !== '__otro'; if (!otro.hidden) otro.focus(); });
+    l0.append(sp, otro);
+    const fecha = (lb, val) => { const l = document.createElement('label'); l.textContent = lb; const i = document.createElement('input'); i.type = 'date'; i.className = 'ag-in'; i.value = val || ''; i.max = HOY; l.appendChild(i); fm.appendChild(l); return i; };
+    fm.appendChild(l0);
+    const fi = fecha('Empezó el testeo', p ? p.inicio : HOY), fe = fecha('Escaló (opcional)', p && p.escala), ff = fecha('Se apagó (opcional)', p && p.fin);
+    const l4 = document.createElement('label'); l4.className = 'ancho'; l4.textContent = 'Nota'; const no = document.createElement('input'); no.className = 'ag-in'; no.placeholder = 'Campaña, cuenta, presupuesto…'; no.value = p ? p.nota : ''; l4.appendChild(no); fm.appendChild(l4);
+    const dur = document.createElement('p'); dur.className = 'cr-dur'; fm.appendChild(dur);
+    const calc = () => { if (!fi.value) { dur.textContent = ''; return; } const d = crDiasPais({ inicio: fi.value, escala: fe.value, fin: ff.value }); dur.textContent = (fe.value ? nDias(d.test) + ' en testeo · ' + nDias(d.esc) + ' en escala' : nDias(d.test) + ' en testeo') + (ff.value ? ' · ya se apagó' : ' · sigue activo'); };
+    [fi, fe, ff].forEach((x) => x.addEventListener('change', calc)); calc();
+    const bot = document.createElement('div'); bot.className = 'cr-form-b';
+    const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = p ? 'Guardar cambios' : 'Agregar país';
+    ok.addEventListener('click', async () => {
+      const pais = sp.value === '__otro' ? otro.value.trim() : sp.value;
+      if (!pais) { avisar('cr-msg', 'Elige o escribe el país.', false); return; }
+      if (!fi.value) { avisar('cr-msg', 'Pon el día en que empezó el testeo.', false); return; }
+      if (fe.value && fe.value < fi.value) { avisar('cr-msg', 'El día de escala no puede ser antes del inicio del testeo.', false); return; }
+      if (ff.value && ff.value < (fe.value || fi.value)) { avisar('cr-msg', 'El día en que se apagó no puede ser antes del inicio.', false); return; }
+      if (!p && (c.paises || []).some((x) => x.pais === pais && !x.fin)) { avisar('cr-msg', c.codigo + ' ya está activo en ' + pais + '. Edita ese registro.', false); return; }
+      ok.disabled = true; ok.textContent = 'Guardando…';
+      try { crPaisForm = null; await crGuardarPais(c, p || {}, { pais, inicio: fi.value, escala: fe.value, fin: ff.value, nota: no.value.trim() }, c.codigo + ' · ' + pais + ': ' + dur.textContent + '.'); }
+      catch (e) { avisar('cr-msg', 'No se pudo guardar: ' + e.message, false); ok.disabled = false; ok.textContent = 'Guardar'; }
+    });
+    const no2 = document.createElement('button'); no2.type = 'button'; no2.className = 'ag-x'; no2.textContent = 'Cancelar'; no2.addEventListener('click', () => { crPaisForm = null; dibujar(); });
+    bot.append(ok, no2);
+    if (p && p.id) {
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'ag-x'; del.textContent = 'Borrar este país'; del.style.marginLeft = 'auto';
+      del.addEventListener('click', async () => {
+        if (del.dataset.seguro !== '1') { del.dataset.seguro = '1'; del.textContent = '¿Seguro? Toca otra vez'; del.style.color = 'var(--ag-bad)'; setTimeout(() => { del.dataset.seguro = ''; del.textContent = 'Borrar este país'; del.style.color = ''; }, 4000); return; }
+        del.disabled = true;
+        try { await window.idealabCreativos.enviar({ accion: 'creativos_pais_borrar', id: p.id }); crPaisForm = null; avisar('cr-msg', p.pais + ' quitado de ' + c.codigo + '.', true); window.idealabCreativos.recargar(); }
+        catch (e) { avisar('cr-msg', 'No se pudo borrar: ' + e.message, false); del.disabled = false; }
+      });
+      bot.appendChild(del);
+    }
+    fm.appendChild(bot); cont.appendChild(fm);
+  }
+  function dibujarCreativos() {
+    const C = dash.data('creativos'), grid = $('cr-grid'), res = $('cr-res'), nx = $('cr-next');
+    {
+      const L = window.idealabCrRend, box = $('cr-linea');
+      box.replaceChildren(); box.hidden = !L || !(L.referencias || []).length;
+      if (L && (L.referencias || []).length) {
+        const h = document.createElement('h3'); h.textContent = '🎯 Qué está vendiendo: haz más por esta línea'; box.appendChild(h);
+        const p = document.createElement('p'); p.className = 'cr-linea-t';
+        const enfDe = {}; (dash.data('creativos').data || []).forEach((c) => { if (c.enfoque) enfDe[c.codigo] = c.enfoque; });
+        p.textContent = L.referencias.map((r) => r.codigo + (enfDe[r.codigo] ? ' («' + enfDe[r.codigo] + '»)' : '') + ': ' + r.paises).join(' · '); box.appendChild(p);
+        if ((L.evitar || []).length) { const e = document.createElement('p'); e.className = 'cr-linea-e'; e.textContent = 'No funcionaron (cambia de enfoque frente a estos): ' + L.evitar.map((k) => k + (enfDe[k] ? ' («' + enfDe[k] + '»)' : '')).join(', '); box.appendChild(e); }
+        const n = document.createElement('small'); n.textContent = 'Según las campañas hasta el ' + (L.hasta ? Number(L.hasta.slice(8, 10)) + ' ' + MESES[Number(L.hasta.slice(5, 7)) - 1] : 'último día') + '. Toca «✦ Analizar con ONY» en un creativo para ver su mensaje, dolor, solución y público.'; box.appendChild(n);
+      }
+    }
+    { const pq = window.idealabCreativos && window.idealabCreativos.producto() === 'peque';
+      $('cr-titulo').textContent = pq ? 'Creativos · Peque' : 'Creativos · Arte';
+      $('cr-sub').textContent = 'Sube imágenes y videos de ' + (pq ? 'Peque (Creciendo con Jesús)' : 'ArteTerapia') + ': cada uno recibe su código consecutivo y queda guardado en Google Drive (carpeta «' + (pq ? 'IdeaLab · Creativos Peque' : 'IdeaLab · Creativos') + '»).'; }
+    const se = $('cr-est'); if (se.options.length === 1) CR_ESTADOS.forEach((e) => se.appendChild(new Option(e, e)));
+    if (C.status === 'error') {
+      nx.replaceChildren(); res.replaceChildren(); grid.replaceChildren();
+      const e = document.createElement('p'); e.className = 'ag-note f-aviso';
+      e.textContent = C.message === 'sin_servidor_peque' ? 'Los creativos de Peque se guardan aparte (su propia pestaña, su carpeta en Drive y su propio conteo). Para activarlo hay que publicar en Apps Script el servidor nuevo (Código.gs).' : C.message === 'sin_servidor' ? 'Para subir y ver los creativos hay que publicar en Apps Script la versión nueva del servidor (Código.gs).' : 'No se pudieron cargar los creativos: ' + C.message;
+      grid.appendChild(e); return;
+    }
+    if (C.status !== 'ok') { grid.replaceChildren(); const e = document.createElement('span'); e.className = 'dash-skeleton'; e.textContent = 'Cargando creativos…'; grid.appendChild(e); return; }
+    const todos = C.data.map((c) => ({ ...c, estado: crEstado(c) }));
+    const meta = window.idealabCrMeta || {};
+    nx.replaceChildren();
+    [['Imágenes', meta.consecutivos && meta.consecutivos.IMG], ['Videos', meta.consecutivos && meta.consecutivos.VD]].forEach(([l, k]) => {
+      const d = document.createElement('div'); const a = document.createElement('span'); a.textContent = l; const b = document.createElement('b'); b.textContent = k ? 'Sigue ' + k.siguiente : '—'; const s = document.createElement('em'); s.textContent = k ? 'vamos en ' + k.actual : ''; d.append(a, b, s); nx.appendChild(d);
+    });
+    // Quién sube (los socios eligen su nombre si entraron con la clave general)
+    const esTrab = window.idealabRol === 'creativos', yo = window.idealabPersona && window.idealabPersona.nombre;
+    $('cr-quien').hidden = esTrab || !!yo;
+    document.querySelectorAll('#cr-quien-b [data-q]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === crQuien())));
+    // Resumen
+    res.replaceChildren();
+    const regs = todos.flatMap((c) => (c.paises || []).map((p) => ({ ...p, d: crDiasPais(p) })));
+    const prom = (arr, k) => (arr.length ? Math.round((arr.reduce((s, x) => s + x.d[k], 0) / arr.length) * 10) / 10 : null);
+    const pf = (n) => dec.format(n).replace(/,0+$/, '');
+    const muertos = regs.filter((p) => p.fin && !p.escala), escalados = regs.filter((p) => p.escala);
+    [['Total', num.format(todos.length), (() => { const i = todos.filter((c) => c.tipo === 'Imagen').length, v = todos.length - i; return num.format(i) + (i === 1 ? ' imagen' : ' imágenes') + ' · ' + num.format(v) + (v === 1 ? ' video' : ' videos'); })(), ''],
+      ['Escalados ahora', num.format(todos.filter((c) => c.estado === 'Escalado').length), escalados.length ? 'tardan ' + pf(prom(escalados, 'test')) + ' días en escalar · duran ' + pf(prom(escalados, 'esc')) + ' en escala' : 'aún sin escalados', 'es'],
+      ['En testeo', num.format(todos.filter((c) => c.estado === 'En testeo').length), 'pautando ahora', 'tt'],
+      ['Murieron en testeo', num.format(todos.filter((c) => c.estado === 'Murió en testeo').length), muertos.length ? 'duran ' + pf(prom(muertos, 'test')) + ' días en promedio' : '', 'mu'],
+      ['Sin publicar', num.format(todos.filter((c) => c.estado === 'Sin publicar').length), 'listos para usar', 'sp'],
+    ].forEach(([l, v, sub, k]) => { const d = document.createElement('div'); if (k) d.className = 'cr-k-' + k; const a = document.createElement('span'); a.textContent = l; const b = document.createElement('b'); b.textContent = v; const c2 = document.createElement('em'); c2.textContent = sub; d.append(a, b, c2); res.appendChild(d); });
+    // Filtros
+    const sp = $('cr-por'), personas = [...new Set(todos.map((c) => c.por).filter(Boolean))].sort();
+    if (sp.dataset.firma !== personas.join('|')) { const v = sp.value; sp.replaceChildren(new Option('Todas las personas', ''), ...personas.map((x) => new Option('Subido por ' + x, x))); sp.value = personas.includes(v) ? v : ''; sp.dataset.firma = personas.join('|'); }
+    const spa = $('cr-pais'), paisesUs = [...new Set(regs.map((p) => p.pais))].sort();
+    if (spa.dataset.firma !== paisesUs.join('|')) { const v = spa.value; spa.replaceChildren(new Option('Todos los países', ''), ...paisesUs.map((x) => new Option(x, x))); spa.value = paisesUs.includes(v) ? v : ''; spa.dataset.firma = paisesUs.join('|'); }
+    const sen = $('cr-enf'), enfoques = [...new Set(todos.map((c) => c.enfoque).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    if (sen.dataset.firma !== enfoques.join('|')) { const v = sen.value; sen.replaceChildren(new Option('Todos los enfoques', ''), new Option('Sin enfoque', '-'), ...enfoques.map((x) => new Option(x, x))); sen.value = v === '-' || enfoques.includes(v) ? v : ''; sen.dataset.firma = enfoques.join('|'); $('cr-enf-l').replaceChildren(...enfoques.map((x) => new Option(x))); }
+    const ft = $('cr-tipo').value, fe = se.value, fp = sp.value, fpa = spa.value, fen = sen.value, fb = $('cr-buscar').value.trim().toUpperCase();
+    const numDe = (c) => Number((c.codigo.match(/\d+/) || [0])[0]);
+    const lista = todos.filter((c) => (!ft || c.tipo === ft) && (!fe || c.estado === fe) && (!fp || c.por === fp) && (!fpa || (c.paises || []).some((p) => p.pais === fpa)) && (!fen || (fen === '-' ? !c.enfoque : c.enfoque === fen)) && (!fb || c.codigo.includes(fb) || c.original.toUpperCase().includes(fb) || c.enfoque.toUpperCase().includes(fb) || c.nota.toUpperCase().includes(fb)))
+      .sort((a, b) => (a.tipo === b.tipo ? numDe(b) - numDe(a) : a.tipo === 'Video' ? -1 : 1));
+    $('cr-nota').textContent = num.format(lista.length) + (lista.length === 1 ? ' creativo' : ' creativos') + (ft || fe || fp || fpa || fen || fb ? ' con este filtro' : '') + '. Toca la imagen o el video para verlo; con «+ País» registras dónde se testeó, cuándo escaló y cuándo se apagó.';
+    grid.replaceChildren();
+    if (!lista.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = todos.length ? 'Ningún creativo coincide con el filtro.' : 'Todavía no hay creativos: sube el primero arriba.'; grid.appendChild(e); return; }
+    lista.forEach((c) => {
+      const card = document.createElement('article'); card.className = 'cr-card';
+      // Imagen o video: se ve y se reproduce aquí mismo
+      const th = document.createElement('div'); th.className = 'cr-th';
+      if (crPlay === c.codigo && c.id && c.tipo === 'Video') {
+        const f = document.createElement('iframe'); f.src = 'https://drive.google.com/file/d/' + encodeURIComponent(c.id) + '/preview'; f.allow = 'autoplay; fullscreen'; f.allowFullscreen = true; f.title = c.codigo; th.classList.add('play'); th.appendChild(f);
+      } else {
+        const url = crMiniatura(c);
+        if (url) { const im = document.createElement('img'); im.loading = 'lazy'; im.alt = c.codigo; im.referrerPolicy = 'no-referrer'; im.src = url; im.onerror = () => { im.remove(); th.classList.add('sin'); }; th.appendChild(im); } else th.classList.add('sin');
+        const ic = document.createElement('span'); ic.className = 'cr-ic' + (c.tipo === 'Video' ? ' vid' : ''); ic.textContent = c.tipo === 'Video' ? '▶' : '⤢'; th.appendChild(ic);
+        if (c.id) { th.classList.add('click'); th.title = c.tipo === 'Video' ? 'Reproducir ' + c.codigo : 'Ver ' + c.codigo + ' en grande'; th.addEventListener('click', () => { if (c.tipo === 'Video') { crPlay = c.codigo; dibujar(); } else crVisor(c); }); }
+      }
+      const cod = document.createElement('b'); cod.className = 'cr-cod'; cod.textContent = c.codigo; th.appendChild(cod);
+      card.appendChild(th);
+      const bd = document.createElement('div'); bd.className = 'cr-bd';
+      const f1 = document.createElement('div'); f1.className = 'cr-f1';
+      const pill = document.createElement('span'); pill.className = 'cr-est ' + (CR_CLASE[c.estado] || 'sp'); pill.textContent = c.estado === 'Subiendo' ? 'Subida incompleta' : c.estado; f1.appendChild(pill);
+      const tot = (c.paises || []).length; if (tot) { const tp = document.createElement('span'); tp.className = 'cr-dias'; tp.textContent = num.format(tot) + (tot === 1 ? ' país' : ' países'); f1.appendChild(tp); }
+      bd.appendChild(f1);
+      const meta1 = document.createElement('div'); meta1.className = 'cr-meta';
+      meta1.textContent = c.tipo + ' subida ' + (c.subido && /^\d{4}-/.test(c.subido) ? fCorta(c.subido) : c.subido) + (c.por ? ' por ' + c.por : '');
+      bd.appendChild(meta1);
+      // Enfoque del creativo (a quién va y qué muestra)
+      if (crEnfEd === c.codigo) {
+        const w = document.createElement('div'); w.className = 'cr-nota-ed'; const i = document.createElement('input'); i.className = 'ag-in'; i.value = c.enfoque; i.setAttribute('list', 'cr-enf-l'); i.placeholder = 'Ej.: mujer deseando conectar con Dios'; i.maxLength = 120;
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+        const guardar = async () => { const v = crLimpiaEnf(i.value); if (v.length < 3) { i.classList.add('mal'); i.focus(); return; } ok.disabled = true; try { await window.idealabCreativos.enviar({ accion: 'creativos_actualizar', fila: c.fila, codigo: c.codigo, nota: crNotaCon(v, c.nota) }); crEnfEd = null; avisar('cr-msg', 'Enfoque de ' + c.codigo + ' guardado.', true); window.idealabCreativos.recargar(); } catch (e) { avisar('cr-msg', 'No se pudo guardar: ' + e.message, false); ok.disabled = false; } };
+        ok.addEventListener('click', guardar); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') { crEnfEd = null; dibujar(); } });
+        w.append(i, ok); bd.appendChild(w); setTimeout(() => i.focus(), 0);
+      } else {
+        const en = document.createElement('div'); en.className = 'cr-enf' + (c.enfoque ? '' : ' falta');
+        const eb = document.createElement('b'); eb.textContent = '🎯 Enfoque:'; const et = document.createElement('span'); et.textContent = c.enfoque || 'sin enfoque';
+        const ee = document.createElement('button'); ee.type = 'button'; ee.className = 'ag-x'; ee.textContent = c.enfoque ? 'Cambiar' : '+ Poner enfoque'; ee.addEventListener('click', () => { crEnfEd = c.codigo; dibujar(); });
+        en.append(eb, et, ee); bd.appendChild(en);
+      }
+      // Países: testeo, escala y fin de cada uno
+      const pl = document.createElement('div'); pl.className = 'cr-paises';
+      (c.paises || []).slice().sort((a, b) => (a.fin ? 1 : 0) - (b.fin ? 1 : 0) || String(b.inicio).localeCompare(String(a.inicio))).forEach((p) => {
+        const d = crDiasPais(p), r = crResultado(p);
+        const row = document.createElement('div'); row.className = 'cr-p ' + (CR_CLASE[r] || 'tt');
+        const top = document.createElement('div'); top.className = 'cr-p-t';
+        const n = document.createElement('b'); n.textContent = p.pais; const e = document.createElement('span'); e.className = 'cr-p-e'; e.textContent = r; top.append(n, e);
+        const txt = document.createElement('div'); txt.className = 'cr-p-d';
+        txt.textContent = 'Testeo ' + fCorta(p.inicio) + ' · ' + nDias(d.test) + (p.escala ? ' → escaló ' + fCorta(p.escala) + ' · ' + nDias(d.esc) + ' en escala' : '') + (p.fin ? ' · se apagó ' + fCorta(p.fin) : d.activo ? (p.escala ? ' (sigue escalado)' : ' (sigue en testeo)') : '');
+        row.append(top, txt);
+        if (p.nota) { const pn = document.createElement('div'); pn.className = 'cr-p-n'; pn.textContent = p.nota; row.appendChild(pn); }
+        const acc = document.createElement('div'); acc.className = 'cr-p-a';
+        const mk = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x'; b.textContent = t; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (er) { avisar('cr-msg', 'No se pudo guardar: ' + er.message, false); b.disabled = false; } }); acc.appendChild(b); };
+        if (!p.fin && !p.escala) mk('Escaló hoy', () => crGuardarPais(c, p, { escala: HOY }, c.codigo + ' escaló hoy en ' + p.pais + ' después de ' + nDias(crDif(p.inicio, HOY)) + ' de testeo.'));
+        if (!p.fin) mk('Se apagó hoy', () => crGuardarPais(c, p, { fin: HOY }, c.codigo + ' se apagó hoy en ' + p.pais + '.'));
+        mk('Editar', () => { crPaisForm = c.codigo + '|' + p.id; dibujar(); });
+        if (p.bitacora.length) mk((crHist[p.id] ? 'Ocultar' : 'Historial') + ' (' + p.bitacora.length + ')', () => { crHist[p.id] = !crHist[p.id]; dibujar(); });
+        row.appendChild(acc);
+        if (crHist[p.id]) { const hl = document.createElement('ul'); hl.className = 'cr-hist'; p.bitacora.slice().reverse().forEach((l) => { const li = document.createElement('li'); li.textContent = l; hl.appendChild(li); }); row.appendChild(hl); }
+        if (crPaisForm === c.codigo + '|' + p.id) formPais(c, p, row);
+        pl.appendChild(row);
+      });
+      bd.appendChild(pl);
+      if (crPaisForm === c.codigo + '|nuevo') formPais(c, null, bd);
+      // Rendimiento según las campañas (Meta_diario + ventas): el equipo de creativos ve mensajes, los socios también los valores
+      {
+        const rd = c.rendimiento, w = document.createElement('div'); w.className = 'cr-rend';
+        const h = document.createElement('div'); h.className = 'cr-rend-h'; h.textContent = 'Según las campañas';
+        if (rd) { const n = document.createElement('span'); n.className = 'cr-niv n-' + rd.nivel.replace(/\s/g, ''); n.textContent = rd.nivel; h.appendChild(n); }
+        w.appendChild(h);
+        if (!rd) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = 'Aún no se ha pautado en ninguna campaña.'; w.appendChild(e); }
+        else {
+          const fd = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
+          rd.paises.forEach((x) => {
+            const l = document.createElement('div'); l.className = 'cr-rend-p';
+            const t = document.createElement('b'); t.textContent = x.pais; l.appendChild(t);
+            l.appendChild(document.createTextNode(' · desde ' + fd(x.inicio) + (x.escalado ? ' · ✓ escaló ' + fd(x.inicio_escala) : '') + (x.pautando ? ' · pautando' : ' · hasta ' + fd(x.ultimo))));
+            if (x.roas !== undefined) { const v = document.createElement('small'); v.textContent = 'Gasto ' + cop.format(x.gasto_iva) + ' · ' + num.format(x.ventas_n) + (x.ventas_n === 1 ? ' venta' : ' ventas') + ' · ' + cop.format(x.ventas_cop) + ' · ROAS ' + (x.roas === null ? '—' : dec.format(x.roas)) + ' · utilidad ' + cop.format(x.utilidad); l.appendChild(v); }
+            const m = document.createElement('small'); m.className = 'cr-rend-m'; m.textContent = x.mensaje; l.appendChild(m);
+            w.appendChild(l);
+          });
+          if (rd.consejo) { const k = document.createElement('p'); k.className = 'cr-rend-k'; k.textContent = '💡 ' + rd.consejo; w.appendChild(k); }
+        }
+        bd.appendChild(w);
+      }
+      if (c.nota || crNotaEd === c.codigo) {
+        if (crNotaEd === c.codigo) {
+          const w = document.createElement('div'); w.className = 'cr-nota-ed'; const i = document.createElement('input'); i.className = 'ag-in'; i.value = c.nota; i.placeholder = 'Nota general del creativo';
+          const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+          ok.addEventListener('click', async () => { ok.disabled = true; try { await window.idealabCreativos.enviar({ accion: 'creativos_actualizar', fila: c.fila, codigo: c.codigo, nota: crNotaCon(c.enfoque, i.value) }); crNotaEd = null; avisar('cr-msg', 'Nota de ' + c.codigo + ' guardada.', true); window.idealabCreativos.recargar(); } catch (e) { avisar('cr-msg', 'No se pudo guardar: ' + e.message, false); ok.disabled = false; } });
+          w.append(i, ok); bd.appendChild(w);
+        } else { const nn = document.createElement('p'); nn.className = 'cr-nota'; nn.textContent = c.nota; bd.appendChild(nn); }
+      }
+      const acc = document.createElement('div'); acc.className = 'cr-acc';
+      const bp = document.createElement('button'); bp.type = 'button'; bp.className = 'ag-btn'; bp.textContent = '+ País'; bp.title = 'Registrar en qué país se testeó'; bp.addEventListener('click', () => { crPaisForm = crPaisForm === c.codigo + '|nuevo' ? null : c.codigo + '|nuevo'; dibujar(); }); acc.appendChild(bp);
+      if (c.id && window.idealabOny) { const bo = document.createElement('button'); bo.type = 'button'; bo.className = 'ag-btn cr-ony'; bo.textContent = '✦ Analizar con ONY'; bo.title = 'ONY revisa gancho, público, dolor y solución, y propone una versión nueva'; bo.addEventListener('click', () => window.idealabOny.analizarCreativo(c)); acc.appendChild(bo); }
+      const bn = document.createElement('button'); bn.type = 'button'; bn.className = 'ag-x'; bn.textContent = 'Nota'; bn.addEventListener('click', () => { crNotaEd = crNotaEd === c.codigo ? null : c.codigo; dibujar(); }); acc.appendChild(bn);
+      if (c.id) { const dl = document.createElement('a'); dl.className = 'ag-x'; dl.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(c.id); dl.target = '_blank'; dl.rel = 'noopener'; dl.textContent = 'Descargar'; acc.appendChild(dl); }
+      // Reemplazar: sube una versión mejorada con el mismo código y conserva el historial
+      const rp = document.createElement('label'); rp.className = 'ag-x cr-rep'; rp.textContent = 'Reemplazar';
+      const ri = document.createElement('input'); ri.type = 'file'; ri.accept = c.tipo === 'Video' ? 'video/*' : 'image/*'; ri.hidden = true;
+      ri.addEventListener('change', () => { if (ri.files[0]) subirCreativos([ri.files[0]], c); ri.value = ''; });
+      rp.appendChild(ri); acc.appendChild(rp);
+      const puedeBorrar = !esTrab || (c.por && yo && c.por.toLowerCase() === yo.toLowerCase());
+      if (puedeBorrar) {
+        const del = document.createElement('button'); del.type = 'button'; del.className = 'ag-x'; del.textContent = 'Eliminar';
+        del.addEventListener('click', async () => {
+          if (del.dataset.seguro !== '1') { del.dataset.seguro = '1'; del.textContent = '¿Borrar ' + c.codigo + '?'; del.style.color = 'var(--ag-bad)'; setTimeout(() => { del.dataset.seguro = ''; del.textContent = 'Eliminar'; del.style.color = ''; }, 4000); return; }
+          del.disabled = true;
+          try { await window.idealabCreativos.enviar({ accion: 'creativos_borrar', fila: c.fila, codigo: c.codigo }); avisar('cr-msg', c.codigo + ' eliminado (el archivo quedó en la papelera de Drive, por si lo necesitas).', true); window.idealabCreativos.recargar(); }
+          catch (e) { avisar('cr-msg', 'No se pudo eliminar: ' + e.message, false); del.disabled = false; }
+        });
+        acc.appendChild(del);
+      }
+      bd.appendChild(acc);
+      card.appendChild(bd); grid.appendChild(card);
+    });
+  }
+  // Subida por partes (5 MB) a Drive a través del servidor. Con «reemplazo» se sube una nueva versión del mismo código.
+  const CR_PARTE = 5 * 1024 * 1024;
+  const aBase64 = (blob) => new Promise((ok, mal) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => mal(fr.error); fr.readAsDataURL(blob); });
+  const fTam = (b) => (b >= 1048576 ? dec.format(b / 1048576) + ' MB' : num.format(Math.ceil(b / 1024)) + ' KB');
+  const subirCreativos = async (files, reemplazo, enfoques) => {
+    const lista = [...files].filter((f) => /^(image|video)\//.test(f.type));
+    if (!lista.length) { avisar('cr-msg', 'Solo se pueden subir imágenes o videos.', false); return; }
+    if (dash.data('creativos').status === 'error') { avisar('cr-msg', 'Primero hay que publicar en Apps Script la versión nueva del servidor.', false); return; }
+    if (reemplazo && (reemplazo.tipo === 'Video') !== lista[0].type.startsWith('video')) { avisar('cr-msg', reemplazo.codigo + ' es ' + (reemplazo.tipo === 'Video' ? 'un video' : 'una imagen') + ': reemplázalo con ' + (reemplazo.tipo === 'Video' ? 'otro video.' : 'otra imagen.'), false); return; }
+    const cola = $('cr-cola');
+    crSubiendo = true;
+    if (reemplazo) document.getElementById('creativos').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    for (const [k, f] of lista.entries()) {
+      const enf = reemplazo ? '' : crLimpiaEnf(enfoques && enfoques[k]);
+      const it = document.createElement('div'); it.className = 'cr-item';
+      const nm = document.createElement('span'); nm.className = 'cr-item-n'; nm.textContent = (reemplazo ? 'Nueva versión de ' + reemplazo.codigo + ': ' : '') + f.name + ' · ' + fTam(f.size) + (enf ? ' · 🎯 ' + enf : '');
+      const st = document.createElement('b'); st.textContent = 'Preparando…';
+      const bar = document.createElement('i'); const fill = document.createElement('u'); bar.appendChild(fill);
+      it.append(nm, st, bar); cola.prepend(it);
+      try {
+        const ini = await window.idealabCreativos.enviar({ accion: 'creativos_subir_inicio', tipo: f.type.startsWith('video') ? 'video' : 'imagen', nombre: f.name, mime: f.type, tam: f.size, ...(enf ? { nota: crNotaCon(enf, '') } : {}), quien: window.idealabRol === 'creativos' ? '' : (window.idealabPersona && window.idealabPersona.nombre) || crQuien(), ...(reemplazo ? { reemplazar_fila: reemplazo.fila, codigo: reemplazo.codigo } : {}) });
+        st.textContent = ini.codigo + ' · subiendo…';
+        let desde = 0, fin = null;
+        while (desde < f.size) {
+          const parte = f.slice(desde, Math.min(f.size, desde + CR_PARTE));
+          const datos = await aBase64(parte);
+          let r, intento = 0;
+          for (;;) { try { r = await window.idealabCreativos.enviar({ accion: 'creativos_subir_parte', token: ini.token, desde, datos }); break; } catch (e) { if (++intento >= 3) throw e; await new Promise((x) => setTimeout(x, 1500 * intento)); } }
+          desde += parte.size;
+          fill.style.width = Math.round((desde / f.size) * 100) + '%';
+          st.textContent = ini.codigo + ' · ' + Math.round((desde / f.size) * 100) + '%';
+          if (r.completo) { fin = r; break; }
+        }
+        // Por si el servidor no guardó la nota al crear la fila, se escribe el enfoque al terminar
+        if (enf && ini.fila) { try { await window.idealabCreativos.enviar({ accion: 'creativos_actualizar', fila: ini.fila, codigo: (fin && fin.codigo) || ini.codigo, nota: crNotaCon(enf, '') }); } catch (e) {} }
+        it.classList.add('ok'); st.textContent = '✓ ' + (reemplazo ? 'Reemplazado ' : 'Guardado como ') + (fin ? fin.codigo : ini.codigo);
+      } catch (e) { it.classList.add('mal'); st.textContent = 'No se pudo subir: ' + (e.message || e); }
+      await window.idealabCreativos.recargar();
+    }
+    crSubiendo = false;
+  };
+  // Antes de subir: cada archivo pide su enfoque (a quién va y qué muestra)
+  const crDibujarPend = () => {
+    const box = $('cr-pend'); box.replaceChildren(); box.hidden = !crPend.length;
+    if (!crPend.length) return;
+    const h = document.createElement('h3'); h.textContent = crPend.length === 1 ? '¿Cuál es el enfoque de este creativo?' : '¿Cuál es el enfoque de cada creativo?';
+    const ay = document.createElement('p'); ay.textContent = 'Describe a quién va y qué muestra. Ej.: «mujer deseando conectar con Dios», «mujer regalándolo a sus niñas», «mamá orando con su hijo».';
+    box.append(h, ay);
+    const inputs = crPend.map((x, k) => {
+      const row = document.createElement('div'); row.className = 'cr-pf';
+      const m = document.createElement(x.file.type.startsWith('video') ? 'video' : 'img'); m.className = 'cr-pf-m'; m.src = x.url; if (m.tagName === 'VIDEO') { m.muted = true; m.preload = 'metadata'; } else m.alt = '';
+      const d = document.createElement('div'); d.className = 'cr-pf-d';
+      const n = document.createElement('small'); n.textContent = (x.file.type.startsWith('video') ? 'Video' : 'Imagen') + ' · ' + x.file.name + ' · ' + fTam(x.file.size);
+      const i = document.createElement('input'); i.className = 'ag-in'; i.value = x.enfoque; i.setAttribute('list', 'cr-enf-l'); i.maxLength = 120; i.placeholder = 'Enfoque: ej. mujer deseando conectar con Dios'; i.setAttribute('aria-label', 'Enfoque de ' + x.file.name);
+      i.addEventListener('input', () => { x.enfoque = i.value; i.classList.remove('mal'); });
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (inputs[k + 1] || sub).focus(); } });
+      d.append(n, i);
+      const q = document.createElement('button'); q.type = 'button'; q.className = 'ag-x'; q.textContent = 'Quitar'; q.addEventListener('click', () => { URL.revokeObjectURL(x.url); crPend.splice(k, 1); crDibujarPend(); });
+      row.append(m, d, q); box.appendChild(row); return i;
+    });
+    const bb = document.createElement('div'); bb.className = 'cr-pend-b';
+    if (crPend.length > 1) { const mi = document.createElement('button'); mi.type = 'button'; mi.className = 'ag-x'; mi.textContent = 'Usar el primer enfoque en todos'; mi.addEventListener('click', () => { const v = crPend[0].enfoque; crPend.forEach((x) => { x.enfoque = v; }); crDibujarPend(); }); bb.appendChild(mi); }
+    const can = document.createElement('button'); can.type = 'button'; can.className = 'ag-btn'; can.textContent = 'Cancelar'; can.addEventListener('click', () => { crPend.forEach((x) => URL.revokeObjectURL(x.url)); crPend = []; crDibujarPend(); });
+    const sub = document.createElement('button'); sub.type = 'button'; sub.className = 'ag-btn pri'; sub.textContent = crPend.length === 1 ? 'Subir' : 'Subir los ' + crPend.length;
+    sub.addEventListener('click', () => {
+      const malos = inputs.filter((i, k) => crLimpiaEnf(crPend[k].enfoque).length < 3);
+      if (malos.length) { malos.forEach((i) => i.classList.add('mal')); malos[0].focus(); avisar('cr-msg', 'Falta escribir el enfoque' + (malos.length > 1 ? ' de ' + malos.length + ' archivos.' : '.'), false); return; }
+      const listos = crPend; crPend = []; crDibujarPend();
+      subirCreativos(listos.map((x) => x.file), null, listos.map((x) => x.enfoque)).finally(() => listos.forEach((x) => URL.revokeObjectURL(x.url)));
+    });
+    bb.append(can, sub); box.appendChild(bb);
+    const vacio = inputs.find((i) => !i.value.trim()); if (vacio) setTimeout(() => vacio.focus(), 0);
+  };
+  const crElegir = (files) => {
+    const nuevos = [...files].filter((f) => /^(image|video)\//.test(f.type));
+    if (!nuevos.length) { avisar('cr-msg', 'Solo se pueden subir imágenes o videos.', false); return; }
+    if (dash.data('creativos').status === 'error') { avisar('cr-msg', 'Primero hay que publicar en Apps Script la versión nueva del servidor.', false); return; }
+    nuevos.forEach((f) => crPend.push({ file: f, url: URL.createObjectURL(f), enfoque: '' }));
+    crDibujarPend(); $('cr-pend').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  $('cr-file').addEventListener('change', (e) => { crElegir(e.target.files); e.target.value = ''; });
+  const drop = $('cr-drop');
+  ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('sobre'); }));
+  ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('sobre'); }));
+  drop.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files) crElegir(e.dataTransfer.files); });
+  ['cr-tipo', 'cr-est', 'cr-por', 'cr-pais', 'cr-enf'].forEach((id) => $(id).addEventListener('change', dibujarSeguro));
+  $('cr-buscar').addEventListener('input', dibujarSeguro);
+  window.addEventListener('beforeunload', (e) => { if (crSubiendo || crPend.length) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- Facturas por pagar ----------
+  // Aquí va todo lo que falta pagar: las facturas (pestaña Facturas) y los gastos anotados como pendientes.
+  // Al pagarlo pasa a «Gastos del periodo». Todo se descuenta en el cierre de la quincena de su fecha de creación.
+  let fFiltro = 'per', fPagando = null, perCont = null;
+  const QUIENES = ['Empresa', 'Anthony Guiñan', 'Alejandra Acosta'];
+  const pendientesTodos = () => {
+    const F = dash.data('facturas'), G = dash.data('gastos');
+    const out = [];
+    if (F.status === 'ok') F.data.filter((x) => x.estado !== 'Pagado').forEach((x) => out.push({ clave: 'F' + x.fila, tipo: 'factura', fila: x.fila, creada: x.creada, concepto: x.concepto, valor: x.valor || 0, pagar_a: x.pagar_a, nota: x.nota, se_carga: 'General', filas: [x.fila] }));
+    if (G.status === 'ok') {
+      const grupos = {};
+      G.data.filter((g) => g.estado_pago !== 'Pagado').forEach((g) => {
+        const k = /^Repartido de/i.test(g.nota || '') ? [g.fecha, g.concepto, g.pagado_por, g.nota].join('|') : 'fila' + g.fila;
+        if (!grupos[k]) { grupos[k] = { clave: 'G' + g.fila, tipo: 'gasto', fila: g.fila, creada: g.fecha, concepto: g.concepto, valor: 0, pagar_a: g.pagado_por, nota: /^Repartido de/i.test(g.nota || '') ? '' : g.nota === 'desde el dashboard' ? '' : g.nota, paises: [], filas: [], pagado_por: g.pagado_por }; out.push(grupos[k]); }
+        grupos[k].valor += g.valor; grupos[k].filas.push(g.fila); grupos[k].paises.push(g.pais);
+      });
+      Object.values(grupos).forEach((x) => { x.se_carga = x.paises.length > 1 ? num.format(x.paises.length) + ' países' : x.paises[0]; });
+    }
+    return out;
+  };
+  function dibujarFacturas() {
+    const F = dash.data('facturas'), G = dash.data('gastos'), t = $('t-facturas'), res = $('f-res');
+    res.replaceChildren();
+    if (F.status !== 'ok' && F.status !== 'error' || G.status !== 'ok') { t.replaceChildren(); const e = document.createElement('span'); e.className = 'dash-skeleton'; e.textContent = 'Cargando…'; res.appendChild(e); return; }
+    const per = perCont || { desde: HOY.slice(0, 8) + '01', hasta: HOY, nombre: 'este mes' };
+    const enPer = (f) => f && f >= per.desde && f <= per.hasta;
+    const pend = pendientesTodos(), pendPer = pend.filter((x) => enPer(x.creada));
+    const suma = (l) => l.reduce((s, x) => s + (x.valor || 0), 0);
+    const pagPer = G.data.filter((g) => g.estado_pago === 'Pagado' && enPer(g.fecha));
+    const kpi = (lb, v, sub, cls) => { const d = document.createElement('div'); const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (cls) b.className = cls; const c = document.createElement('em'); c.textContent = sub; d.append(a, b, c); res.appendChild(d); };
+    kpi('Pendiente de pago', cop.format(suma(pend)), num.format(pend.length) + (pend.length === 1 ? ' factura' : ' facturas') + (pendPer.length !== pend.length ? ' · ' + cop.format(suma(pendPer)) + ' de este periodo' : ''), pend.length ? 'ag-gold' : '');
+    kpi('Pagado', cop.format(suma(pagPer)), 'facturas y gastos pagados · ' + per.nombre, 'ag-pos');
+    const vencida = pend.filter((x) => x.creada && x.creada <= sumar(HOY, -15));
+    if (vencida.length) kpi('Con más de 15 días', num.format(vencida.length), 'pendientes hace tiempo', 'ag-neg');
+    if (F.status === 'error') { const e = document.createElement('p'); e.className = 'ag-note f-aviso'; e.textContent = 'No se pudo leer la pestaña Facturas; se muestran solo los gastos pendientes.'; res.appendChild(e); }
+    const lista = pend.slice().sort((a, b) => String(b.creada).localeCompare(String(a.creada)));
+    $('facturas-vacio').hidden = lista.length > 0;
+    tabla(t, [['creada', 'Fecha'], ['concepto', 'Concepto'], ['pagar_a', 'Quién la paga'], ['se_carga', 'Se carga a'], ['valor', 'Valor', 'num'], ['quincena', 'Se descuenta en'], ['acc', '']], lista, {
+      key: 'clave',
+      celda: (td, c, f) => {
+        if (c === 'creada') { td.textContent = f.creada ? fCorta(f.creada) + ' ' + String(f.creada).slice(0, 4) : '—'; return true; }
+        if (c === 'concepto') { td.textContent = f.concepto; if (f.nota) { const n = document.createElement('div'); n.className = 'f-nota'; n.textContent = f.nota; td.appendChild(n); } return true; }
+        if (c === 'pagar_a') { td.textContent = f.pagar_a || '—'; return true; }
+        if (c === 'quincena') { const d = Number(String(f.creada).slice(8, 10)); td.textContent = f.creada ? (d <= 15 ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(f.creada.slice(5, 7)) - 1] : '—'; return true; }
+        if (c === 'acc') {
+          const w = document.createElement('div'); w.className = 'f-acc';
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = fPagando === f.clave ? 'Cancelar' : 'Marcar pagada'; b.addEventListener('click', () => { fPagando = fPagando === f.clave ? null : f.clave; dibujar(); }); w.appendChild(b);
+          const del = document.createElement('button'); del.type = 'button'; del.className = 'ag-x'; del.textContent = 'Eliminar';
+          del.addEventListener('click', async () => {
+            if (del.dataset.seguro !== '1') { del.dataset.seguro = '1'; del.textContent = '¿Seguro?'; del.style.color = 'var(--ag-bad)'; setTimeout(() => { del.dataset.seguro = ''; del.textContent = 'Eliminar'; del.style.color = ''; }, 4000); return; }
+            del.disabled = true;
+            try {
+              if (f.tipo === 'factura') await escribir('batch_clear_values', { ranges: ['Facturas!A' + f.fila + ':I' + f.fila] });
+              else await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) });
+              avisar('fa-msg', 'Eliminada: ' + f.concepto + '.', true); dash.refresh(f.tipo === 'factura' ? 'facturas' : 'gastos');
+            } catch (e) { avisar('fa-msg', textoError(e), false); del.disabled = false; }
+          });
+          w.appendChild(del); td.appendChild(w); return true;
+        }
+        return false;
+      },
+      despues: (tr, f, tb) => {
+        if (fPagando !== f.clave) return;
+        const r = tb.insertRow(); r.className = 'sub'; const td = r.insertCell(); td.colSpan = 7;
+        const fm = document.createElement('div'); fm.className = 'f-pago';
+        const l1 = document.createElement('label'); l1.textContent = 'Fecha de pago'; const i1 = document.createElement('input'); i1.type = 'date'; i1.className = 'ag-in'; i1.value = HOY; l1.appendChild(i1);
+        // Quién paga ya quedó al crearla; solo se pregunta en facturas viejas que no lo tienen
+        const l2 = document.createElement('label'); l2.textContent = 'Quién lo pagó'; const i2 = document.createElement('select'); i2.className = 'ag-sel'; QUIENES.forEach((q) => i2.appendChild(new Option(q, q))); if (f.pagado_por && QUIENES.includes(f.pagado_por)) i2.value = f.pagado_por; l2.appendChild(i2);
+        if (f.tipo !== 'factura') l2.hidden = true;
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar pago de ' + cop.format(f.valor || 0);
+        ok.addEventListener('click', async () => {
+          if (!i1.value) { avisar('fa-msg', 'Elige la fecha de pago.', false); return; }
+          ok.disabled = true; ok.textContent = 'Guardando…';
+          try {
+            if (f.tipo === 'factura') {
+              // Pasa a Gastos (con su fecha de creación, para que siga en la misma quincena) y la factura queda marcada
+              await escribir('append_values', { range: 'Gastos!A1:J1', values: [[f.creada || i1.value, f.concepto, '', f.valor, i2.value, 'Factura pagada' + (f.pagar_a ? ' a ' + f.pagar_a : '') + (f.nota ? ' · ' + f.nota : ''), 'General', 'Pagado', i1.value, 'Arte']] });
+              await escribir('update_values', { range: 'Facturas!E' + f.fila + ':G' + f.fila, values: [['Pagado', i1.value, i2.value]] });
+              dash.refresh('facturas');
+            } else {
+              for (const n of f.filas) await escribir('update_values', { range: 'Gastos!H' + n + ':I' + n, values: [['Pagado', i1.value]] });
+            }
+            avisar('fa-msg', 'Pagada: ' + f.concepto + ' · ' + cop.format(f.valor || 0) + ' el ' + fLarga(i1.value) + '. Ya está en «Pagos efectuados».', true);
+            fPagando = null; dash.refresh('gastos');
+          } catch (e) { avisar('fa-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar pago'; }
+        });
+        const no = document.createElement('button'); no.type = 'button'; no.className = 'ag-x'; no.textContent = 'Cancelar'; no.addEventListener('click', () => { fPagando = null; dibujar(); });
+        const av = document.createElement('span'); av.className = 'f-nota'; av.textContent = 'Una vez pagada no se puede volver a pendiente.';
+        fm.append(l1, l2, ok, no, av); td.appendChild(fm);
+      },
+    });
+  }
+
+  // ---------- Desprendible de pago (socios y trabajadores): solo periodo y total, sin porcentajes ----------
+  const desprendiblePDF = async (p) => {
+    const [{ jsPDF }, logo] = await Promise.all([cargarJsPDF(), cargarLogo()]);
+    const doc = new jsPDF({ unit: 'mm', format: 'a5' });
+    const W = 148, M = 14;
+    const NAVY = [11, 21, 48], NAVY2 = [20, 34, 72], INK = [24, 31, 48], MUTED = [104, 114, 138], LINE = [226, 230, 238], GOLD = [245, 184, 0];
+    const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+    const ini = sinTilde(p.nombre).split(/\s+/).map((x) => x[0] || '').join('').toUpperCase().slice(0, 3);
+    const numero = 'DP-' + String(p.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + ini;
+    const largo = (f) => Number(f.slice(8, 10)) + ' de ' + MESES_L[Number(f.slice(5, 7)) - 1] + ' de ' + f.slice(0, 4);
+    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 36, 'F');
+    doc.setFillColor(...NAVY2); doc.circle(W - 10, -4, 26, 'F');
+    if (logo) { try { doc.addImage(logo, 'PNG', M, 8, 20, 20); } catch (e) {} }
+    const xT = logo ? M + 25 : M;
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('IdeaLab', xT, 18);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(200, 208, 228); doc.text('Desprendible de pago', xT, 24.5);
+    doc.setFontSize(8.5); doc.setTextColor(230, 234, 245); doc.text(txtPDF('N.º ' + numero), W - M, 15, { align: 'right' }); doc.text(txtPDF('Emitido el ' + emitido), W - M, 21, { align: 'right' });
+    doc.setFillColor(...GOLD); doc.rect(0, 36, W, 2, 'F');
+    let y = 52;
+    const campo = (lb, v) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(lb.toUpperCase(), M, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...INK); doc.text(txtPDF(v), M, y + 6.5); y += 17; };
+    campo('Pagado a', p.nombre);
+    campo('Concepto', p.rol === 'socio' ? 'Participación de utilidades del periodo' : 'Pago por el trabajo del periodo');
+    campo('Periodo', 'Del ' + largo(p.desde) + ' al ' + largo(p.hasta));
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y - 6, W - M, y - 6);
+    y += 2;
+    doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, 28, 3, 3, 'F');
+    doc.setFillColor(...GOLD); doc.rect(M + 3, y, W - 2 * M - 6, 1.4, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(200, 208, 228); doc.text('TOTAL A RECIBIR', M + 7, y + 10);
+    doc.setFontSize(22); doc.setTextColor(255, 214, 102); doc.text(txtPDF(cop.format(Math.round(p.valor))), M + 7, y + 21.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(170, 180, 205); doc.text('Pesos colombianos (COP)', W - M - 7, y + 21.5, { align: 'right' });
+    y += 46;
+    doc.setDrawColor(...MUTED); doc.setLineWidth(0.3);
+    const cw = (W - 2 * M - 12) / 2;
+    doc.line(M, y, M + cw, y); doc.line(M + cw + 12, y, W - M, y);
+    doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('Entrega: IdeaLab', M, y + 5); doc.text(txtPDF('Recibe: ' + p.nombre), M + cw + 12, y + 5);
+    doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(txtPDF('Gracias por tu trabajo y compromiso con IdeaLab.'), W / 2, 200, { align: 'center' });
+    return { blob: doc.output('blob'), nombre: 'Desprendible ' + sinTilde(p.nombre).replace(/[^a-z0-9]+/g, '-') + ' ' + p.periodo + '.pdf' };
+  };
+  const botonDesprendible = (cont, p) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn rep-dp'; b.textContent = '📄 Desprendible';
+    b.title = 'PDF con el periodo y el total a recibir (sin porcentajes)';
+    b.addEventListener('click', async () => {
+      b.disabled = true; const t0 = b.textContent; b.textContent = 'Generando…';
+      try {
+        const { blob, nombre } = await desprendiblePDF(p);
+        const f = typeof File === 'function' ? new File([blob], nombre, { type: 'application/pdf' }) : null;
+        let compartido = false;
+        if (f && navigator.canShare && /Android|iPhone|iPad/i.test(navigator.userAgent)) { try { if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Desprendible de pago', text: 'Desprendible de pago · ' + p.nombre }); compartido = true; } } catch (e) {} }
+        if (!compartido) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+      } catch (e) { alertaSuave(b, 'No se pudo generar: ' + (e.message || e)); }
+      b.disabled = false; b.textContent = t0;
+    });
+    cont.appendChild(b);
+  };
+  const alertaSuave = (el, txt) => { const s0 = document.createElement('small'); s0.style.display = 'block'; s0.style.color = 'var(--ag-bad)'; s0.textContent = txt; el.after(s0); setTimeout(() => s0.remove(), 6000); };
+
+  // ---------- Meta de utilidad libre para los socios ----------
+  let metaModo = 'mes', metaSel = null;
+  function dibujarMeta(tots) {
+    const caja = $('meta-graf'); if (!caja) return;
+    const MT = dash.data('metas'), metas = MT.status === 'ok' ? MT.data : [];
+    const metaDe = (per) => (metas.find((m) => m.periodo === per) || {}).valor || null;
+    document.querySelectorAll('#meta-modo [data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === metaModo)));
+    // Socios por quincena (cierre guardado o cálculo de hoy) y su reparto por día según la utilidad de cada día
+    const quinc = tots.filter((t) => t.tipo === 'Quincena');
+    const D0 = dash.data('diario'), dia = D0.status === 'ok' ? D0.data.filter((r) => r.nivel === 'total') : [];
+    const G0 = dash.data('gastos'), F0 = dash.data('facturas_cont'), gDia = {};
+    [...(G0.status === 'ok' ? G0.data : []), ...(F0.status === 'ok' ? F0.data.map((f) => ({ fecha: f.creada, valor: f.valor })) : [])].forEach((g) => { if (g.fecha) gDia[g.fecha] = (gDia[g.fecha] || 0) + (g.valor || 0); });
+    const uDia = {}; dia.forEach((r) => { uDia[r.fecha] = (uDia[r.fecha] || 0) + (r.ventas_cop || 0) - (r.gasto_iva || 0); }); Object.keys(gDia).forEach((f) => { uDia[f] = (uDia[f] || 0) - gDia[f]; });
+    const sociosDia = {}; // fecha -> socios ganado ese día
+    quinc.forEach((q) => {
+      const tot = (q.socio1 || 0) + (q.socio2 || 0), fin = q.hasta < HOY ? q.hasta : HOY;
+      const dias = []; for (let f = q.desde; f <= fin; f = new Date(Date.parse(f + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) dias.push(f);
+      const uTot = dias.reduce((s0, f) => s0 + (uDia[f] || 0), 0);
+      dias.forEach((f) => { sociosDia[f] = uTot ? (tot * (uDia[f] || 0)) / uTot : tot / dias.length; });
+    });
+    const anios = [...new Set(quinc.map((q) => q.periodo.slice(0, 4)))], meses = [...new Set(quinc.map((q) => q.periodo.slice(0, 7)))];
+    const opts = metaModo === 'mes' ? meses : anios;
+    const actual = metaModo === 'mes' ? HOY.slice(0, 7) : HOY.slice(0, 4);
+    if (!opts.includes(actual)) opts.push(actual);
+    if (!metaSel || !opts.includes(metaSel) || metaSel.length !== actual.length) metaSel = actual;
+    const sel = $('meta-sel'), firma = metaModo + opts.join();
+    const nomMes = (ym) => MESES_L[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4);
+    if (sel.dataset.v !== firma) { sel.replaceChildren(...[...opts].sort().reverse().map((o) => new Option(metaModo === 'mes' ? nomMes(o).charAt(0).toUpperCase() + nomMes(o).slice(1) : o, o))); sel.dataset.v = firma; }
+    sel.value = metaSel;
+    const meta = metaDe(metaSel);
+    $('meta-lb').textContent = metaModo === 'mes' ? nomMes(metaSel) : 'el año ' + metaSel;
+    if (document.activeElement !== $('meta-valor')) $('meta-valor').value = meta ? num.format(meta) : '';
+    // Serie acumulada
+    let puntos = [], total = 0, nPasos = 0, pasoHoy = 0, etqX;
+    if (metaModo === 'mes') {
+      const y0 = Number(metaSel.slice(0, 4)), m0 = Number(metaSel.slice(5, 7)), finM = new Date(Date.UTC(y0, m0, 0)).getUTCDate();
+      nPasos = finM; etqX = (d) => 'día ' + d;
+      let acc = 0;
+      for (let d = 1; d <= finM; d++) { const f = metaSel + '-' + String(d).padStart(2, '0'); if (f > HOY) break; acc += sociosDia[f] || 0; puntos.push({ x: d, v: acc }); }
+      pasoHoy = puntos.length; total = acc;
+    } else {
+      nPasos = 12; etqX = (m) => MESES[m - 1];
+      let acc = 0;
+      for (let m = 1; m <= 12; m++) { const ym = metaSel + '-' + String(m).padStart(2, '0'); if (ym > HOY.slice(0, 7)) break; Object.keys(sociosDia).forEach((f) => { if (f.slice(0, 7) === ym) acc += sociosDia[f]; }); puntos.push({ x: m, v: acc }); }
+      pasoHoy = puntos.length; total = acc;
+    }
+    const esActual = metaSel === actual;
+    let ritmo = pasoHoy ? total / pasoHoy : 0, proy = total, faltanPasos = Math.max(0, nPasos - pasoHoy);
+    if (esActual && metaModo === 'anio') {
+      // Ritmo por mes contando solo desde el primer mes con datos; el mes actual cuenta por la fracción de días que van
+      const conDatos = Object.keys(sociosDia).filter((f) => f.slice(0, 4) === metaSel).sort();
+      const m1 = conDatos.length ? Number(conDatos[0].slice(5, 7)) : Number(HOY.slice(5, 7));
+      const mAct = Number(HOY.slice(5, 7)), finAct = new Date(Date.UTC(Number(metaSel), mAct, 0)).getUTCDate();
+      const transcurridos = mAct - m1 + Number(HOY.slice(8, 10)) / finAct;
+      ritmo = transcurridos > 0 ? total / transcurridos : 0;
+      faltanPasos = 12 - mAct + (1 - Number(HOY.slice(8, 10)) / finAct);
+      proy = Math.round(total + ritmo * faltanPasos);
+    } else if (esActual) proy = Math.round(ritmo * nPasos);
+    // Tarjetas
+    const res = $('meta-res'); res.replaceChildren();
+    const tarjeta = (lb, v, s, pct) => { const c = document.createElement('div'); c.className = 'meta-k'; const a = document.createElement('span'); a.className = 'lb'; a.textContent = lb; const b = document.createElement('span'); b.className = 'v'; b.textContent = v; c.append(a, b); if (pct !== undefined) { const br = document.createElement('div'); br.className = 'meta-bar'; const i = document.createElement('i'); i.style.width = Math.max(0, Math.min(100, pct)) + '%'; br.appendChild(i); c.appendChild(br); } if (s) { const e = document.createElement('span'); e.className = 's'; e.textContent = s; c.appendChild(e); } res.appendChild(c); };
+    const pct = meta ? (total / meta) * 100 : null;
+    tarjeta('Meta', meta ? cop.format(meta) : 'Sin meta', meta ? 'Para los dos socios juntos' : 'Escríbela abajo y guárdala');
+    tarjeta('Llevamos', cop.format(Math.round(total)), meta ? num.format(Math.round(pct)) + '% de la meta' + (esActual ? ' · ' + (metaModo === 'mes' ? 'día ' + pasoHoy + ' de ' + nPasos : MESES_L[pasoHoy - 1]) : '') : 'Libre para los socios', meta ? pct : undefined);
+    if (meta) tarjeta(meta - total > 0 ? 'Nos falta' : '¡Meta cumplida!', cop.format(Math.round(Math.abs(meta - total))), meta - total > 0 ? (esActual && faltanPasos > 0 ? cop.format(Math.round((meta - total) / Math.max(1, faltanPasos))) + ' por ' + (metaModo === 'mes' ? 'día' : 'mes') + ' para lograrla' : 'Quedó por debajo de la meta') : 'Por encima de la meta');
+    if (esActual) tarjeta('A este ritmo cerraríamos en', cop.format(proy), meta ? (proy >= meta ? '✓ alcanzaría la meta' : 'quedaría un ' + num.format(Math.round((proy / meta) * 100)) + '% de la meta') : 'Proyección con el promedio de ' + (metaModo === 'mes' ? 'cada día' : 'cada mes'));
+    // Meta de hoy y de esta semana (solo en el mes en curso): la meta del mes repartida por igual entre sus días
+    if (meta && esActual && metaModo === 'mes') {
+      const porDia = meta / nPasos;
+      const hoyGan = sociosDia[HOY] || 0;
+      const faltaHoy = porDia - hoyGan;
+      tarjeta('Meta de hoy', cop.format(Math.round(porDia)), faltaHoy > 0 ? 'Llevamos ' + cop.format(Math.round(hoyGan)) + ' · faltan ' + cop.format(Math.round(faltaHoy)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(hoyGan)) + ' (' + cop.format(Math.round(-faltaHoy)) + ' de más)', (hoyGan / porDia) * 100);
+      // Semana de lunes a domingo, solo con los días que caen en este mes
+      const b0 = new Date(HOY + 'T12:00:00Z'), lunes = new Date(b0.getTime() - ((b0.getUTCDay() + 6) % 7) * 864e5);
+      const diasSem = []; for (let k = 0; k < 7; k++) { const f = new Date(lunes.getTime() + k * 864e5).toISOString().slice(0, 10); if (f.slice(0, 7) === metaSel) diasSem.push(f); }
+      const metaSem = porDia * diasSem.length, ganSem = diasSem.filter((f) => f <= HOY).reduce((s0, f) => s0 + (sociosDia[f] || 0), 0), faltaSem = metaSem - ganSem;
+      const fd = (f) => Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1];
+      tarjeta('Meta de esta semana', cop.format(Math.round(metaSem)), (faltaSem > 0 ? 'Llevamos ' + cop.format(Math.round(ganSem)) + ' · faltan ' + cop.format(Math.round(faltaSem)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(ganSem))) + ' · ' + fd(diasSem[0]) + ' al ' + fd(diasSem[diasSem.length - 1]), (ganSem / metaSem) * 100);
+    }
+    tarjeta('Cada socio', cop.format(Math.round(total / 2)), meta ? 'Meta por socio: ' + cop.format(Math.round(meta / 2)) : '');
+    // Gráfica: gris = camino a la meta (de 0 a la meta), verde = lo que llevamos, verde claro = proyección
+    caja.replaceChildren();
+    const W = Math.max(caja.clientWidth, 300), H = 250, m = { t: 16, r: 70, b: 28, l: 64 };
+    const x = d3.scaleLinear([metaModo === 'mes' ? 1 : 1, nPasos], [m.l, W - m.r]);
+    const hi = Math.max(1, meta || 0, d3.max(puntos, (p) => p.v) || 0, esActual ? proy : 0), lo = Math.min(0, d3.min(puntos, (p) => p.v) || 0);
+    const y = d3.scaleLinear([lo, hi], [H - m.b, m.t]).nice();
+    const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+    svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    const tv = metaModo === 'mes' ? [1, 5, 10, 15, 20, 25, nPasos] : d3.range(1, 13);
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(tv).tickFormat(etqX).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+    const GRIS = tc('rgba(148,163,184,.85)'), VERDE = '#22C55E';
+    if (meta) {
+      svg.append('line').attr('x1', x(1)).attr('x2', x(nPasos)).attr('y1', y(meta / nPasos)).attr('y2', y(meta)).attr('stroke', GRIS).attr('stroke-width', 2).attr('stroke-dasharray', '6 5');
+      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(meta)).attr('y2', y(meta)).attr('stroke', GRIS).attr('stroke-opacity', 0.35);
+      svg.append('text').attr('x', W - m.r + 6).attr('y', y(meta) + 4).attr('font-size', 11).attr('fill', GRIS).text('Meta $' + corto.format(meta));
+    }
+    if (puntos.length) {
+      const ln = d3.line().x((p) => x(p.x)).y((p) => y(p.v));
+      svg.append('path').datum([{ x: 1, v: 0 }, ...puntos].filter((p, i, a) => i > 0 || a.length < 2 || a[1].x !== 1)).attr('d', ln).attr('fill', 'none').attr('stroke', VERDE).attr('stroke-width', 3);
+      const u = puntos[puntos.length - 1];
+      if (esActual && u.x < nPasos) svg.append('line').attr('x1', x(u.x)).attr('y1', y(u.v)).attr('x2', x(nPasos)).attr('y2', y(proy)).attr('stroke', VERDE).attr('stroke-opacity', 0.45).attr('stroke-width', 2).attr('stroke-dasharray', '3 4');
+      svg.append('circle').attr('cx', x(u.x)).attr('cy', y(u.v)).attr('r', 4.5).attr('fill', VERDE);
+      svg.append('text').attr('x', x(u.x) + 7).attr('y', y(u.v) - 6).attr('font-size', 11.5).attr('font-weight', 700).attr('fill', VERDE).text('$' + corto.format(u.v));
+      svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+        .on('mousemove', (ev) => { const [mx, my] = d3.pointer(ev, caja); const k = Math.max(1, Math.min(nPasos, Math.round(x.invert(d3.pointer(ev)[0])))); const p = puntos.find((z) => z.x === k); mostrarTip(caja, mx, my, [[metaModo === 'mes' ? 'Día ' + k : MESES_L[k - 1], 'd'], ['Llevamos ' + (p ? cop.format(Math.round(p.v)) : '—'), '', VERDE], ...(meta ? [['Camino a la meta ' + cop.format(Math.round((meta * k) / nPasos)), '', GRIS]] : [])]); })
+        .on('mouseleave', ocultarTip);
+    }
+  }
+  $('meta-modo').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { metaModo = b.dataset.m; metaSel = null; dibujar(); } });
+  $('meta-sel').addEventListener('change', (e) => { metaSel = e.target.value; dibujar(); });
+  $('meta-guardar').addEventListener('click', async () => {
+    const t = String($('meta-valor').value).replace(/[^\d]/g, ''), valor = Number(t) || 0;
+    const b = $('meta-guardar'); b.disabled = true; const el = $('meta-msg'); el.className = 'ag-msg ok'; el.textContent = 'Guardando…';
+    const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
+    try { await window.idealabEnviar({ accion: 'meta_guardar', periodo: metaSel, valor, quien }); el.textContent = valor ? 'Meta guardada: ' + cop.format(valor) + '.' : 'Meta quitada.'; dash.refresh('metas'); }
+    catch (e) { el.className = 'ag-msg err'; el.textContent = 'No se pudo guardar: ' + (e.message || e); }
+    b.disabled = false;
+  });
+
+  // ---------- Avances de proveedores ----------
+  let avPer = null, avPais = null;
+  const leerNum = (t) => { const s0 = String(t || '').trim().replace(/\s/g, ''); if (!s0) return null; let s1 = s0; if (s1.includes(',')) s1 = s1.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s1)) s1 = s1.replace(/\./g, ''); const n = Number(s1); return Number.isFinite(n) && n > 0 ? n : null; };
+  const quincenaDe = (f) => f.slice(0, 7) + (Number(f.slice(8, 10)) <= 15 ? '-Q1' : '-Q2');
+  function dibujarAvances(tots, filasLP, etq) {
+    const A = dash.data('avances'), PA = dash.data('paises');
+    const av = A.status === 'ok' ? A.data : [];
+    const paisesL = PA.status === 'ok' ? [...new Map(PA.data.map((x) => [x.pais, x])).values()] : [];
+    const quin = tots.filter((t) => t.tipo === 'Quincena');
+    const hoyQ = quincenaDe(HOY);
+    if (!avPer || !quin.find((t) => t.periodo === avPer)) avPer = quin.find((t) => t.periodo === hoyQ) ? hoyQ : (quin[quin.length - 1] || {}).periodo;
+    const sp = $('av-periodo'), opts = [...quin].reverse();
+    const firma = opts.map((o) => o.periodo + o.completo).join();
+    if (sp.dataset.v !== firma) { sp.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sp.dataset.v = firma; const sp2 = $('av-per'); const v2 = sp2.value; sp2.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); if (v2) sp2.value = v2; }
+    sp.value = avPer;
+    const tq = quin.find((t) => t.periodo === avPer); if (!tq) return;
+    // Saldos por país
+    const box = $('av-saldos'); box.replaceChildren();
+    paisesL.forEach((p) => {
+      const r = filasLP.find((x) => x.periodo === avPer && x.pais === p.pais);
+      const mios = av.filter((a) => a.periodo === avPer && a.pais === p.pais);
+      if (!r && !mios.length) return;
+      const mon = (r && r.moneda) || p.moneda || 'COP';
+      const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), enviadoCop = mios.reduce((s0, a) => s0 + (a.cop || 0), 0);
+      const restante = Math.round((ventasL - enviado) * 100) / 100, com = r ? r.comision_local || 0 : 0, aEnviar = Math.round((restante - com) * 100) / 100;
+      const c = document.createElement('div'); c.className = 'av-c';
+      const h = document.createElement('h4'); h.textContent = p.pais; const sm = document.createElement('small'); sm.textContent = (r ? num.format(r.ventas_n || 0) : 0) + ' ventas · ' + mon; h.appendChild(sm); c.appendChild(h);
+      const ln = (lb, v, sub) => { const l = document.createElement('div'); l.className = 'av-l'; const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (sub) { const e = document.createElement('em'); e.textContent = sub; b.appendChild(e); } l.append(a, b); c.appendChild(l); };
+      ln('Entró por ventas', fLocal(ventasL, mon), 'lo que hay en la cuenta del proveedor');
+      ln('− Avances enviados (' + mios.length + ')', fLocal(enviado, mon), enviado ? 'llegaron ' + cop.format(enviadoCop) : '');
+      ln('= Queda en su cuenta', fLocal(restante, mon));
+      ln('− Comisión ' + num.format(r ? r.pct_prov : 10) + '% sobre la utilidad', fLocal(com, mon), tq.completo ? '' : 'estimada: el periodo sigue abierto');
+      const t = document.createElement('div'); t.className = 'av-tot' + (aEnviar < 0 ? ' neg' : '');
+      const a1 = document.createElement('span'); a1.textContent = aEnviar >= 0 ? (tq.completo ? 'Debe enviar' : 'Le quedaría por enviar') : 'Se le debe al proveedor';
+      const b1 = document.createElement('b'); b1.textContent = fLocal(Math.abs(aEnviar), mon) + (r && r.tasa && mon !== 'COP' ? ' ≈ ' + cop.format(Math.round(Math.abs(aEnviar) * r.tasa)) : '');
+      t.append(a1, b1); c.appendChild(t);
+      box.appendChild(c);
+    });
+    if (!box.children.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Sin ventas ni avances en este periodo.'; box.appendChild(e); }
+    // Formulario
+    const sel = $('av-pais');
+    if (sel.options.length !== paisesL.length) { sel.replaceChildren(...paisesL.map((p) => new Option(p.pais + ' (' + p.moneda + ')', p.pais))); }
+    if (!$('av-fecha').value) $('av-fecha').value = HOY;
+    if (!$('av-per').value) $('av-per').value = quincenaDe($('av-fecha').value || HOY);
+    const pSel = paisesL.find((p) => p.pais === sel.value);
+    $('av-mon').textContent = '(' + (pSel ? pSel.moneda : 'moneda local') + ')';
+    // Tabla del periodo
+    const filas = av.filter((a) => a.periodo === avPer).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    $('avances-vacio').hidden = filas.length > 0 || A.status !== 'ok';
+    tabla($('t-avances'), [['fecha', 'Fecha'], ['pais', 'País'], ['monto', 'Enviado', 'num'], ['tasa', 'Tasa', 'num'], ['cop', 'En pesos', 'num'], ['nota', 'Nota'], ['quien', 'Registró'], ['borrar', '']], filas, {
+      key: 'id',
+      celda: (td, c, f) => {
+        if (c === 'fecha') { td.textContent = fCorta(f.fecha) + ' ' + f.fecha.slice(0, 4); return true; }
+        if (c === 'monto') { td.textContent = fLocal(f.monto, f.moneda); return true; }
+        if (c === 'tasa') { td.textContent = fTasa(f.tasa); return true; }
+        if (c === 'cop') { td.textContent = cop.format(f.cop); return true; }
+        if (c !== 'borrar') return false;
+        const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
+        bt.addEventListener('click', async () => {
+          if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
+          bt.disabled = true;
+          try { await window.idealabEnviar({ accion: 'avance_eliminar', id: f.id }); avisar('av-msg', 'Avance eliminado.', true); dash.refresh('avances'); } catch (e) { avisar('av-msg', 'No se pudo eliminar: ' + (e.message || e), false); bt.disabled = false; }
+        });
+        td.appendChild(bt); return true;
+      },
+    });
+  }
+  const avCalc = () => { const m = leerNum($('av-monto').value), t = leerNum($('av-tasa').value); $('av-cop').value = m && t ? cop.format(Math.round(m * t)) : ''; };
+  const avTasaSugerida = () => {
+    const pais = $('av-pais').value, per = $('av-per').value;
+    const LP = dash.data('liquidacion_paises'); const r = LP.status === 'ok' ? LP.data.find((x) => x.pais === pais && x.periodo === per) || LP.data.filter((x) => x.pais === pais).pop() : null;
+    const PA = dash.data('paises'); const p = PA.status === 'ok' ? PA.data.find((x) => x.pais === pais) : null;
+    $('av-mon').textContent = '(' + (p ? p.moneda : 'moneda local') + ')';
+    if (p && p.moneda === 'COP') $('av-tasa').value = '1'; else if (r && r.tasa && !$('av-tasa').dataset.tocada) $('av-tasa').value = String(r.tasa).replace('.', ',');
+    avCalc();
+  };
+  $('av-periodo').addEventListener('change', (e) => { avPer = e.target.value; dibujar(); });
+  $('av-pais').addEventListener('change', () => { $('av-tasa').dataset.tocada = ''; avTasaSugerida(); });
+  $('av-fecha').addEventListener('change', () => { if ($('av-fecha').value) $('av-per').value = quincenaDe($('av-fecha').value); avTasaSugerida(); });
+  $('av-per').addEventListener('change', avTasaSugerida);
+  $('av-monto').addEventListener('input', avCalc);
+  $('av-tasa').addEventListener('input', () => { $('av-tasa').dataset.tocada = '1'; avCalc(); });
+  $('av-guardar').addEventListener('click', async () => {
+    const pais = $('av-pais').value, PA = dash.data('paises'), p = PA.status === 'ok' ? PA.data.find((x) => x.pais === pais) : null;
+    const monto = leerNum($('av-monto').value), tasa = leerNum($('av-tasa').value), fecha = $('av-fecha').value, periodo = $('av-per').value;
+    if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', 'Falta la fecha, el país, el monto, la tasa o el cierre.', false); return; }
+    const b = $('av-guardar'); b.disabled = true; avisar('av-msg', 'Guardando…', true);
+    const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
+    try {
+      await window.idealabEnviar({ accion: 'avance_guardar', fecha, pais, moneda: p ? p.moneda : '', monto, tasa, periodo, nota: $('av-nota').value.trim(), quien });
+      avisar('av-msg', 'Avance registrado: ' + fLocal(monto, p ? p.moneda : 'COP') + ' de ' + pais + ' = ' + cop.format(Math.round(monto * tasa)) + '.', true);
+      $('av-monto').value = ''; $('av-nota').value = ''; $('av-cop').value = ''; avPer = periodo; dash.refresh('avances');
+    } catch (e) { avisar('av-msg', 'No se pudo guardar: ' + (e.message || e), false); }
+    b.disabled = false;
+  });
+  $('bit-met').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { bitMet = b.dataset.m; dibujar(); } });
+
+  let baseEditando = false, baseBorrador = null;
+  function dibujarContabilidad() {
+    const L = dash.data('liquidacion');
+    const sel = $('liq-periodo');
+    if (L.status !== 'ok') { sel.replaceChildren(); return; }
+    const tots = L.data.filter((r) => r.nivel === 'total');
+    const hoyQ = HOY.slice(0, 7) + (Number(HOY.slice(8)) <= 15 ? '-Q1' : '-Q2');
+    if (!periodoSel || !tots.find((t) => t.periodo === periodoSel)) periodoSel = tots.find((t) => t.periodo === hoyQ) ? hoyQ : (tots[tots.length - 1] || {}).periodo;
+    const etq = (t) => (t.tipo === 'Mes' ? 'Mes de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1]) + (t.completo ? '' : ' (en curso)');
+    const opts = [...tots].reverse();
+    if (sel.options.length !== opts.length || sel.dataset.v !== opts.map((o) => o.periodo + o.completo).join()) { sel.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sel.dataset.v = opts.map((o) => o.periodo + o.completo).join(); }
+    sel.value = periodoSel;
+    const tg = tots.find((x) => x.periodo === periodoSel);
+    if (!tg) return;
+    const LP = dash.data('liquidacion_paises');
+    const PA = dash.data('paises');
+    const ORD = PA.status === 'ok' ? [...new Set(PA.data.map((x) => x.pais))] : [];
+    const sv = $('liq-vista');
+    if (sv.options.length !== ORD.length + 1) sv.replaceChildren(new Option('Global (todos los países)', ''), ...ORD.map((x) => new Option('Cierre de ' + x, x)));
+    sv.value = paisCierre || '';
+    const filasLP = LP.status === 'ok' ? LP.data : [];
+    const vacia = (pais) => ({ clave: periodoSel + '|' + pais, pais, ventas: 0, ventas_n: 0, pauta_iva: 0, gastos: 0, utilidad_total: 0, proveedores: 0, nomina: 0, empresa: 0, diezmo: 0, socio1: 0, socio2: 0, rentabilidad: null, roas: null, pct_prov: tg.pct_prov, pct_trab: tg.pct_trab, pct_emp: tg.pct_emp, pct_diezmo: tg.pct_diezmo, pct_s1: tg.pct_s1, pct_s2: tg.pct_s2, moneda: 'COP', tasa: 1 });
+    const t = paisCierre ? filasLP.find((r) => r.periodo === periodoSel && r.pais === paisCierre) || vacia(paisCierre) : tg;
+    const fuente = paisCierre ? 'liquidacion_paises' : 'liquidacion';
+    const enLocal = (v) => (paisCierre && t.moneda && t.moneda !== 'COP' && t.tasa ? ' · ' + fLocal(v / t.tasa, t.moneda) : '');
+    const prodEf = window.idealabProducto ? window.idealabProducto.efectivo() : 'todos', prodNom = { arte: 'Arte', peque: 'Peque' }[prodEf];
+    $('liq-titulo').textContent = (paisCierre ? 'Cierre de ' + paisCierre : 'Cierre global') + (prodNom ? ' · ' + prodNom : '');
+    { const k = window.idealabProducto ? window.idealabProducto.pctCompartido() : 50, kp = prodEf === 'peque' ? k : 100 - k;
+      $('liq-prod-aviso').textContent = prodNom ? 'Solo ' + prodNom + ': sus ventas, su pauta (campañas ' + (prodEf === 'peque' ? 'de la cuenta PEQUE o con PEQ en el nombre' : 'sin PEQ en el nombre') + ') y sus propios gastos. El cierre oficial, los comprobantes, los avances y la meta se manejan en «Juntos».' : ''; }
+    $('liq-nota').textContent = 'Del ' + fLarga(tg.desde) + ' al ' + fLarga(tg.hasta) + (tg.completo ? '.' : ' — en curso, cifras parciales.') + (tg.parcial ? ' La pauta día a día solo está desde el ' + fLarga(tg.datos_desde) + '.' : '') + (paisCierre ? ' Incluye solo los gastos cargados a ' + paisCierre + '; los gastos «General» van al cierre global.' : '');
+    document.querySelectorAll('[data-l]').forEach((el) => { el.dataset.source = fuente; el.dataset.where = 'clave=' + enc(t.clave); el.textContent = fmt(el.dataset.l, t[el.dataset.l]); if (el.dataset.l === 'utilidad_total') el.className = 'v ' + (t.utilidad_total >= 0 ? 'ag-pos' : 'ag-neg'); });
+    $('liq-rent').textContent = 'Rentabilidad sobre pauta: ' + fmt('rentabilidad', t.rentabilidad) + ' · ROAS ' + fmt('roas', t.roas) + enLocal(t.utilidad_total);
+    $('rep-nota').textContent = (paisCierre ? 'Reparto de lo que deja ' + paisCierre + ': proveedor ' + t.pct_prov + '% de su utilidad · ' : 'Proveedores ' + t.pct_prov + '% de la utilidad de cada país · ') + 'trabajadores ' + num.format(t.pct_trab) + '%, empresa ' + t.pct_emp + '%' + ' de la utilidad' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras proveedores y trabajadoras' : '') + ' · el resto, ' + t.pct_s1 + '/' + t.pct_s2 + ' entre los socios.';
+    const rep = $('reparto'); rep.replaceChildren(); rep.dataset.source = fuente;
+    const base = Math.max(1, Math.abs(t.utilidad_total));
+    const filaRep = (n, sub, valor, col, src, campo, claveR) => {
+      const row = document.createElement('div'); row.className = 'row';
+      const a = document.createElement('div'); a.textContent = n; const sm = document.createElement('small'); sm.textContent = sub + enLocal(valor); a.appendChild(sm);
+      const v = document.createElement('div'); v.className = 'v ' + (valor < 0 ? 'ag-neg' : ''); v.dataset.source = src; v.dataset.field = campo; v.dataset.where = 'clave=' + enc(claveR); v.textContent = cop.format(valor);
+      const bar = document.createElement('div'); bar.className = 'bar'; const i = document.createElement('i'); i.style.width = Math.min(100, (Math.abs(valor) / base) * 100) + '%'; i.style.background = col; bar.appendChild(i);
+      row.append(a, v, bar); rep.appendChild(row); return a;
+    };
+    filaRep(paisCierre ? 'Proveedor de cuentas de ' + paisCierre : 'Proveedores de cuentas', t.pct_prov + '% utilidad ' + (paisCierre ? 'del país' : 'por país'), t.proveedores, '#60A5FA', fuente, 'proveedores', t.clave);
+    const pagos = paisCierre ? [] : L.data.filter((r) => r.nivel === 'trabajador' && r.periodo === periodoSel);
+    const dp = (cel, nombre, rol, valor) => { if (!paisCierre && valor > 0) botonDesprendible(cel, { nombre, rol, valor, periodo: t.periodo, desde: t.desde, hasta: t.hasta }); };
+    if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, num.format(w.pct) + '% de la utilidad', w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago));
+    else filaRep('Nómina trabajadores', num.format(t.pct_trab) + '% de la utilidad', t.nomina, '#C084FC', fuente, 'nomina', t.clave);
+    filaRep('Empresa (ahorro e inversión)', t.pct_emp + '% utilidad', t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
+    if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + '% después de proveedores y trabajadoras', t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
+    dp(filaRep('Anthony Guiñan', t.pct_s1 + '% del resto', t.socio1, '#F5B800', fuente, 'socio1', t.clave), 'Anthony Guiñan', 'socio', t.socio1);
+    dp(filaRep('Alejandra Acosta', t.pct_s2 + '% del resto', t.socio2, '#F5B800', fuente, 'socio2', t.clave), 'Alejandra Acosta', 'socio', t.socio2);
+    // Base: valor fijo que se decide a mano (por ejemplo 500.000). Se guarda en Config!H2 y lo ven igual todos
+    {
+      const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
+      const vb = fb && fb.valor !== null ? fb.valor : 0;
+      const celB = filaRep('Base', 'Valor fijo que tú decides · toca ✎ para cambiarlo', vb, '#94A3B8', 'config', 'valor', 'base');
+      const vEl = celB.parentElement.children[1]; vEl.dataset.where = 'parametro=base';
+      const pintar = () => {
+        vEl.replaceChildren();
+        if (baseEditando) {
+          const inp = document.createElement('input'); inp.type = 'number'; inp.className = 'ag-in'; inp.min = '0'; inp.step = '1000'; inp.style.width = '130px'; inp.value = baseBorrador !== null ? baseBorrador : vb;
+          inp.addEventListener('input', () => { baseBorrador = inp.value; });
+          const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar'; ok.style.marginLeft = '6px';
+          const no = document.createElement('button'); no.type = 'button'; no.className = 'ag-btn'; no.textContent = 'Cancelar'; no.style.marginLeft = '4px';
+          const msg = document.createElement('small'); msg.style.display = 'block';
+          no.addEventListener('click', () => { baseEditando = false; baseBorrador = null; pintar(); });
+          const guardar = async () => {
+            const n = Number(inp.value);
+            if (inp.value === '' || !Number.isFinite(n) || n < 0) { msg.textContent = 'Escribe un valor en pesos (0 o más).'; return; }
+            ok.disabled = true; no.disabled = true; msg.textContent = 'Guardando…';
+            try {
+              await escribir('update_values', { range: 'Config!H1:H2', values: [['Base del reparto (COP)'], [Math.round(n)]] });
+              baseEditando = false; baseBorrador = null; dash.refresh('config');
+              fb ? (fb.valor = Math.round(n)) : null; dibujarContabilidad();
+            } catch (e) { msg.textContent = textoError(e); ok.disabled = false; no.disabled = false; }
+          };
+          ok.addEventListener('click', guardar);
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') no.click(); });
+          vEl.append(inp, ok, no, msg);
+          if (!vEl.dataset.foco) { vEl.dataset.foco = '1'; setTimeout(() => inp.focus(), 0); }
+        } else {
+          const tx = document.createElement('span'); tx.textContent = cop.format(vb);
+          const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'ag-btn'; ed.textContent = '✎'; ed.title = 'Cambiar la base'; ed.style.marginLeft = '8px'; ed.style.padding = '2px 8px';
+          ed.addEventListener('click', () => { baseEditando = true; baseBorrador = null; pintar(); });
+          vEl.append(tx, ed);
+        }
+      };
+      pintar();
+    }
+
+    const filasP = filasLP.filter((r) => r.periodo === periodoSel && (!paisCierre || r.pais === paisCierre));
+    tabla($('t-liq-paises'), [['pais', 'País'], ['ventas_n', 'Ventas', 'num'], ['ventas', 'Facturación COP', 'num'], ['pauta_iva', 'Pauta IVA COP', 'num'], ['gastos', 'Gastos COP', 'num'], ['utilidad', 'Utilidad COP', 'num'], ['comision', 'Comisión COP', 'num'], ['moneda', 'Moneda'], ['ventas_local', 'Facturación local', 'num'], ['pauta_local', 'Pauta local', 'num'], ['utilidad_local', 'Utilidad local', 'num'], ['comision_local', 'Comisión local', 'num']], filasP, {
+      celda: (td, c, f) => { if (/_local$/.test(c)) { td.textContent = fLocal(f[c], f.moneda); if (c === 'utilidad_local') td.className = 'num ' + (f[c] > 0 ? 'ag-pos' : f[c] < 0 ? 'ag-neg' : ''); return true; } return false; },
+    });
+    const rc = $('recibos'); rc.replaceChildren();
+    // Los comprobantes son del cierre oficial (Arte + Peque juntos): en las pestañas Arte o Peque no se generan,
+    // para que el PDF nunca salga con la utilidad de un solo producto
+    if (prodNom) {
+      const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Los comprobantes se generan con el cierre completo del país (Arte + Peque). ';
+      const bj = document.createElement('button'); bj.type = 'button'; bj.className = 'ag-btn'; bj.textContent = 'Ir a «Juntos»'; bj.addEventListener('click', () => window.idealabProducto && window.idealabProducto.elegir('todos'));
+      e.appendChild(bj); rc.appendChild(e);
+    }
+    (prodNom ? [] : filasP).filter((r) => r.ventas_n || r.pauta_iva || r.gastos).forEach((r) => {
+      const fl = banderaDe(r.pais);
+      const d = document.createElement('div'); d.className = 'ag-recibo';
+      d.style.setProperty('--fl1', fl.c[0]); d.style.setProperty('--fl2', fl.c[1]); d.style.setProperty('--fl3', fl.c[2]); d.style.setProperty('--fl-ac', fl.acento);
+      const cab = document.createElement('div'); cab.className = 'rc-cab';
+      const fr = document.createElement('div'); fr.className = 'rc-flag';
+      const svgB = SVG_BANDERA[sinTilde(r.pais)];
+      if (svgB) fr.innerHTML = '<svg viewBox="0 0 30 20" width="34" height="23" aria-hidden="true">' + svgB + '</svg>';
+      else fl.c.forEach((c) => { const i2 = document.createElement('i'); i2.style.background = c; fr.appendChild(i2); });
+      const tt0 = document.createElement('div'); const h = document.createElement('h3'); h.textContent = r.pais; const per = document.createElement('span'); per.textContent = fLarga(r.desde) + ' – ' + fLarga(r.hasta) + (r.completo ? '' : ' · en curso'); tt0.append(h, per);
+      cab.append(fr, tt0); d.appendChild(cab);
+      const local = r.moneda && r.moneda !== 'COP';
+      const lineaDoble = (lb, vCop, vLoc, campo) => {
+        const l = document.createElement('div'); l.className = 'rc-ln';
+        const a = document.createElement('span'); a.className = 'rc-lb'; a.textContent = lb;
+        const b = document.createElement('span'); b.className = 'rc-v';
+        if (local) { const x1 = document.createElement('b'); x1.textContent = vLoc; const x2 = document.createElement('em'); x2.textContent = vCop; b.append(x1, x2); } else { const x1 = document.createElement('b'); x1.textContent = vCop; b.append(x1); }
+        if (campo) { b.dataset.source = 'liquidacion_paises'; b.dataset.field = campo; b.dataset.where = 'clave=' + enc(r.clave); }
+        l.append(a, b); d.appendChild(l);
+      };
+      // En la app se ve el cierre completo del país (el PDF para el proveedor sigue mostrando solo lo que le corresponde)
+      // Mismo orden que el cierre a mano: ventas exactas del Excel → tasa → gastos del país → pauta con IVA → utilidad → proveedor → utilidad final
+      const lineaTxt = (lb, v1, v2) => { const l = document.createElement('div'); l.className = 'rc-ln'; const a = document.createElement('span'); a.className = 'rc-lb'; a.textContent = lb; const b = document.createElement('span'); b.className = 'rc-v'; const x1 = document.createElement('b'); x1.textContent = v1; b.appendChild(x1); if (v2) { const x2 = document.createElement('em'); x2.textContent = v2; b.appendChild(x2); } l.append(a, b); d.appendChild(l); return l; };
+      lineaDoble('Ventas del periodo · ' + num.format(r.ventas_n || 0) + (r.ventas_n === 1 ? ' venta' : ' ventas'), cop.format(r.ventas), fLocal(r.ventas_local, r.moneda), 'ventas');
+      if (local) {
+        const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
+        // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre)
+        const ed = document.createElement('div'); ed.className = 'rc-tasa-ed';
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ag-btn'; btn.textContent = '✏️ Cambiar tasa';
+        const form = document.createElement('div'); form.className = 'rc-tasa-f'; form.hidden = true;
+        const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.className = 'ag-in'; inp.placeholder = 'COP por 1 ' + r.moneda; inp.value = r.tasa ? String(r.tasa).replace('.', ',') : '';
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+        const auto = document.createElement('button'); auto.type = 'button'; auto.className = 'ag-btn'; auto.textContent = 'Usar automática'; auto.hidden = !r.tasa_manual;
+        const msg = document.createElement('small'); msg.className = 'rc-tasa-msg';
+        const prev = document.createElement('small'); prev.className = 'rc-tasa-msg';
+        const leer = () => { const n = Number(String(inp.value).trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null; };
+        inp.addEventListener('input', () => { const n = leer(); prev.textContent = n ? 'Con ' + fTasa(n) + ': ventas ' + cop.format(Math.round(r.ventas_local * n)) + ' · a pagar ' + fLocal(Math.max(0, Math.round(((r.ventas_local - r.pauta_iva / n - (r.gastos || 0) / n) * r.pct_prov)) / 100), r.moneda) : ''; });
+        const guardar = async (tasa) => {
+          ok.disabled = auto.disabled = true; msg.textContent = 'Guardando…';
+          try { await window.idealabEnviar({ accion: 'tasa_cierre_guardar', periodo: r.periodo, pais: r.pais, moneda: r.moneda, tasa: tasa || 0, quien: (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })() }); msg.textContent = tasa ? 'Tasa guardada. Recalculando…' : 'Vuelve a la tasa automática. Recalculando…'; dash.refresh('tasas_cierre'); }
+          catch (e) { msg.textContent = 'No se pudo guardar: ' + (e.message || e); ok.disabled = auto.disabled = false; }
+        };
+        btn.addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); });
+        ok.addEventListener('click', () => { const n = leer(); if (!n) { msg.textContent = 'Escribe una tasa válida, por ejemplo 3,05.'; return; } guardar(n); });
+        auto.addEventListener('click', () => guardar(0));
+        form.append(inp, ok, auto, prev, msg); ed.append(btn, form); d.appendChild(ed);
+        if (r.tasa_manual) lt.querySelector('.rc-v b').insertAdjacentText('beforeend', ' ✏️');
+      }
+      lineaDoble('− Gastos del país', cop.format(r.gastos || 0), fLocal(r.gastos_local || 0, r.moneda), 'gastos');
+      lineaDoble('− Pauta Meta con IVA', cop.format(r.pauta_iva), fLocal(r.pauta_local, r.moneda), 'pauta_iva');
+      lineaDoble('= Utilidad del país', cop.format(r.utilidad), fLocal(r.utilidad_local, r.moneda), 'utilidad');
+      d.lastChild.classList.add('rc-fuerte'); d.lastChild.querySelector('.rc-v b').className = r.utilidad >= 0 ? 'ag-pos' : 'ag-neg';
+      lineaDoble('− Proveedor (' + num.format(r.pct_prov) + '%)', cop.format(r.comision), fLocal(r.comision_local, r.moneda), 'comision');
+      lineaDoble('= Utilidad final del país', cop.format(r.utilidad_final), fLocal(r.utilidad_final_local, r.moneda), 'utilidad_final');
+      d.lastChild.classList.add('rc-fuerte'); d.lastChild.querySelector('.rc-v b').className = r.utilidad_final >= 0 ? 'ag-pos' : 'ag-neg';
+      const tot = document.createElement('div'); tot.className = 'rc-tot';
+      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor';
+      const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision);
+      tot.append(tl, tv);
+      if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(r.comision); tot.appendChild(te); }
+      d.appendChild(tot);
+      botonesComprobante(d, r);
+      rc.appendChild(d);
+    });
+    if (!rc.children.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún país tuvo ventas ni pauta en este periodo.'; rc.appendChild(e); }
+
+    // Gastos del periodo
+    if (gPaisesLista.join('|') !== ORD.join('|')) { gPaisesLista = ORD; gSel = gSel.filter((x) => ORD.includes(x)); pintarRepartoGasto(); }
+    const G = dash.data('gastos');
+    perCont = { desde: tg.desde, hasta: tg.hasta, nombre: etq(tg) };
+    const gs0 = G.status === 'ok' ? G.data.filter((g) => g.estado_pago === 'Pagado' && g.fecha >= tg.desde && g.fecha <= tg.hasta && (!paisCierre || g.pais === paisCierre)) : [];
+    // Un gasto repartido entre países se ve como una sola factura; tocando el valor se ve cuánto se cargó a cada país
+    const gs = [];
+    if (paisCierre) gs0.forEach((g) => gs.push({ ...g, filas: [g.fila], partes: null }));
+    else {
+      const grupos = {};
+      gs0.forEach((g) => {
+        if (!/^Repartido de/i.test(g.nota || '')) { gs.push({ ...g, filas: [g.fila], partes: null }); return; }
+        const k = [g.fecha, g.concepto, g.pagado_por, g.nota].join('|');
+        if (!grupos[k]) { grupos[k] = { ...g, clave_g: k, filas: [], partes: [], valor: 0 }; gs.push(grupos[k]); }
+        grupos[k].filas.push(g.fila); grupos[k].partes.push({ pais: g.pais, valor: g.valor, estado_pago: g.estado_pago }); grupos[k].valor += g.valor;
+        if (g.estado_pago !== 'Pagado') grupos[k].estado_pago = 'Pendiente';
+        if (g.fecha_pago && (!grupos[k].fecha_pago || g.fecha_pago > grupos[k].fecha_pago)) grupos[k].fecha_pago = g.fecha_pago;
+      });
+      gs.forEach((g) => {
+        if (!g.partes) return;
+        if (g.partes.length === 1) { g.pais = g.partes[0].pais; g.partes = null; return; }
+        g.partes.forEach((x) => { const m = String(g.nota).match(new RegExp(x.pais.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+([\\d.,]+)\\s*%')); x.pct = m ? Number(m[1].replace(',', '.')) : g.valor ? Math.round((x.valor / g.valor) * 1000) / 10 : null; });
+        g.pais = num.format(g.partes.length) + ' países';
+      });
+    }
+    gs.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.filas[0] - a.filas[0]);
+    $('gastos-vacio').hidden = gs.length > 0 || G.status !== 'ok';
+    $('g-nota').textContent = 'Facturas y gastos ya pagados de ' + perCont.nombre.replace(/^Mes de/, 'el mes de').replace(/^(\d)/, 'la $1') + (paisCierre ? ' cargados a ' + paisCierre : '') + ': ' + num.format(gs.length) + ' · ' + cop.format(gs.reduce((a, x) => a + x.valor, 0)) + '.';
+    tabla($('t-gastos'), [['fecha', 'Fecha'], ['concepto', 'Concepto'], ['pagado_por', 'Pagado por'], ['pais', 'Se carga a'], ['pago', 'Pago'], ['valor', 'Valor', 'num'], ['borrar', '']], gs, {
+      key: 'fila',
+      celda: (td, c, f) => {
+        if (c === 'pago') {
+          const b = document.createElement('span'); b.className = 'g-pago ok';
+          b.textContent = '✓ Pagado' + (f.fecha_pago ? ' · ' + fCorta(f.fecha_pago) + ' ' + f.fecha_pago.slice(0, 4) : '');
+          td.appendChild(b); return true;
+        }
+        if (c === 'pais' && f.partes) { const sp = document.createElement('span'); sp.className = 'g-multi'; sp.textContent = f.pais; sp.title = f.partes.map((x) => x.pais).join(', '); td.appendChild(sp); return true; }
+        if (c === 'valor' && f.partes) {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x g-val'; b.textContent = (gExp === f.clave_g ? '▾ ' : '▸ ') + cop.format(f.valor);
+          b.title = 'Ver cuánto se cargó a cada país';
+          b.addEventListener('click', () => { gExp = gExp === f.clave_g ? null : f.clave_g; dibujar(); });
+          td.appendChild(b); return true;
+        }
+        if (c !== 'borrar') return false;
+        const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
+        bt.addEventListener('click', async () => {
+          if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = f.filas.length > 1 ? '¿Borrar los ' + f.filas.length + ' países? Toca otra vez' : '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
+          bt.disabled = true; bt.textContent = 'Eliminando…';
+          try { await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) }); avisar('g-msg', 'Gasto eliminado: ' + f.concepto + ' · ' + cop.format(f.valor) + '.', true); dash.refresh('gastos'); }
+          catch (e) { avisar('g-msg', textoError(e), false); bt.disabled = false; bt.textContent = 'Eliminar'; }
+        });
+        td.appendChild(bt); return true;
+      },
+      despues: (tr, f, tb) => {
+        if (!f.partes || gExp !== f.clave_g) return;
+        f.partes.forEach((x) => {
+          const r = tb.insertRow(); r.className = 'sub g-sub';
+          r.insertCell(); const c2 = r.insertCell(); c2.colSpan = 2; c2.textContent = '↳ ' + x.pais;
+          const c3 = r.insertCell(); c3.textContent = x.pct === null ? '—' : num.format(x.pct) + '%';
+          r.insertCell();
+          const c4 = r.insertCell(); c4.className = 'num'; c4.textContent = cop.format(x.valor);
+          r.insertCell();
+        });
+      },
+    });
+    if (!$('g-fecha').value) $('g-fecha').value = HOY;
+    dibujarFacturas();
+
+    // ---------- Revisión antes de guardar un cierre ----------
+    // «bloquea»: el cierre saldría con números incompletos; «revisar»: conviene mirarlo, pero se puede guardar.
+    const revisarCierre = (t, paises) => {
+      const bloquea = [], revisar = [];
+      const J = window.idealabUltimosDatos;
+      if (document.body.dataset.copia) bloquea.push('estás viendo ' + document.body.dataset.copia + ': toca «Actualizar datos» para traer lo último');
+      if (!J) bloquea.push('aún no llegan los datos del servidor');
+      if (J && J.incompleto && J.incompleto.length) bloquea.push('Meta no respondió para ' + J.incompleto.join(', ') + ' (la pauta no está completa)');
+      const sinTasa = paises.filter((c) => c.moneda && c.moneda !== 'COP' && (c.ventas_n > 0 || c.ventas_local > 0) && !(c.tasa > 0)).map((c) => c.pais);
+      if (sinTasa.length) bloquea.push('falta la tasa de ' + sinTasa.join(', '));
+      if ((window.idealabErroresCarga || []).length) bloquea.push('no se pudieron leer: ' + window.idealabErroresCarga.join('; '));
+      if (J && J.hojas && t.desde && t.hasta) {
+        const fechas = new Set((J.hojas.meta_diario || []).slice(1).map((r) => String(r[0] || '').slice(0, 10)));
+        const faltan = [];
+        for (let d = t.desde; d <= t.hasta && faltan.length < 16; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) if (!fechas.has(d)) faltan.push(Number(d.slice(8, 10)));
+        if (faltan.length) revisar.push('Meta_diario no tiene el día ' + faltan.join(', ') + ' (si ese día no hubo pauta, está bien)');
+      }
+      const ca = J && J.calidad;
+      if (ca && ca.posibles_dobles && ca.posibles_dobles.some((x) => x.fecha >= t.desde && x.fecha <= t.hasta)) revisar.push('hay posibles ventas registradas en ClicChat y en ZapData a la vez en este periodo');
+      if (ca && ca.ilegibles && Object.keys(ca.ilegibles).length) revisar.push('hay filas de ventas sin fecha válida que no se cuentan (' + Object.keys(ca.ilegibles).map((h) => ca.ilegibles[h] + ' en ' + h).join(', ') + ')');
+      if (J && J.cuadre && !J.cuadre.ok && J.cuadre.dia >= t.desde && J.cuadre.dia <= t.hasta) revisar.push('el cuadre del ' + J.cuadre.dia + ' encontró diferencias (mira Configuración → Revisión de los datos)');
+      return { bloquea, revisar };
+    };
+
+    // ---------- Guardar el cierre (lo deja fijo: ya no cambia con porcentajes, tasas o datos nuevos) ----------
+    const lg = $('liq-guardar'); lg.replaceChildren();
+    const txtG = document.createElement('span');
+    if (tg.tipo === 'Mes') txtG.textContent = 'El mes se calcula con los datos de hoy; lo que se guarda y se paga son las quincenas.';
+    else if (tg.guardado) { txtG.innerHTML = ''; const okS = document.createElement('span'); okS.className = 'ok'; okS.textContent = '🔒 Cierre guardado y bloqueado'; txtG.append(okS, document.createTextNode(' · ' + (tg.registrado || '') + '. Así quedó y ya no cambia aunque cambien los porcentajes, las tasas o los datos.')); }
+    else if (tg.completo) txtG.textContent = 'Esta quincena ya terminó. Revísala (tasas, gastos, porcentajes) y guárdala para dejarla fija.';
+    else txtG.textContent = 'Quincena en curso: usa los porcentajes actuales de Configuración. Cuando termine, revísala y guárdala.';
+    lg.appendChild(txtG);
+    { const cz = window.idealabColchonTasa ? window.idealabColchonTasa() : 0; const sc = document.createElement('small'); sc.className = 'liq-colchon'; sc.textContent = ' Tasas: ' + (cz > 0 ? 'con colchón de ' + String(cz).replace('.', ',') + ' %' : 'reales, sin colchón') + ' (fila «Colchón tasa» de Config).'; lg.appendChild(sc); }
+    // Un cierre guardado queda bloqueado (consultar quincenas pasadas nunca cambia sus montos) y solo se guarda desde «Juntos» → Global.
+    const esJuntosGlobal = prodEf === 'todos' && !paisCierre;
+    if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && !esJuntosGlobal) {
+      const avG = document.createElement('small'); avG.textContent = ' Para guardar el cierre ve a «Juntos» y «Global (todos los países)».'; lg.appendChild(avG);
+    }
+    if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && esJuntosGlobal) {
+      const bG = document.createElement('button'); bG.type = 'button'; bG.className = 'ag-btn pri'; bG.textContent = 'Guardar este cierre';
+      const msgG = document.createElement('small');
+      bG.addEventListener('click', async () => {
+        if ((window.idealabProducto ? window.idealabProducto.efectivo() : 'todos') !== 'todos' || paisCierre) { msgG.textContent = 'El cierre solo se guarda desde «Juntos» → Global.'; return; }
+        const rev = revisarCierre(tg.calculado || tg, filasLP.filter((r) => r.periodo === tg.periodo).map((r) => r.calculado || r));
+        if (rev.bloquea.length) { msgG.textContent = '⛔ Aún no se puede guardar: ' + rev.bloquea.join(' · ') + '.'; return; }
+        if (bG.dataset.seguro !== '1') { bG.dataset.seguro = '1'; bG.textContent = '¿Guardar y bloquear este cierre? Toca otra vez'; msgG.textContent = rev.revisar.length ? '⚠ Antes de guardar revisa: ' + rev.revisar.join(' · ') + '.' : '✓ Datos completos y al día' + (window.idealabUltimosDatos && window.idealabUltimosDatos.sello ? ' (#' + window.idealabUltimosDatos.sello + ')' : '') + '.'; setTimeout(() => { bG.dataset.seguro = ''; bG.textContent = 'Guardar este cierre'; }, rev.revisar.length ? 20000 : 6000); return; }
+        bG.disabled = true; msgG.textContent = 'Guardando…';
+        const base = tg.calculado || tg;
+        const paisesG = filasLP.filter((r) => r.periodo === tg.periodo).map((r) => { const c = r.calculado || r; return { pais: c.pais, moneda: c.moneda, tasa: c.tasa, ventas_n: c.ventas_n, ventas_local: c.ventas_local, ventas: c.ventas, gastos: c.gastos, pauta_iva: c.pauta_iva, utilidad: c.utilidad, pct_prov: c.pct_prov, comision: c.comision, comision_local: c.comision_local, utilidad_final: c.utilidad_final, gastos_local: c.gastos_local, pauta_local: c.pauta_local, utilidad_local: c.utilidad_local, utilidad_final_local: c.utilidad_final_local }; });
+        const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
+        try { await window.idealabEnviar({ accion: 'cierre_guardar', quien, global: { id: base.periodo, tipo: base.tipo, desde: base.desde, hasta: base.hasta, ventas: base.ventas, pauta_iva: base.pauta_iva, utilidad_paises: base.utilidad_paises, gastos: base.gastos, detalle_gastos: base.detalle_gastos, utilidad_total: base.utilidad_total, proveedores: base.proveedores, pct_trab: base.pct_trab, nomina: base.nomina, pct_emp: base.pct_emp, empresa: base.empresa, socio1: base.socio1, socio2: base.socio2, rentabilidad: base.rentabilidad, roas: base.roas, ventas_n: base.ventas_n }, paises: paisesG });
+          msgG.textContent = 'Cierre guardado. Recargando…'; dash.refresh('cierres'); }
+        catch (e) { msgG.textContent = 'No se pudo guardar: ' + (e.message || e); bG.disabled = false; }
+      });
+      lg.append(bG, msgG);
+    }
+
+    // ---------- Bitácora ----------
+    const D0 = dash.data('diario'), dia = D0.status === 'ok' ? D0.data.filter((r) => r.nivel === (paisCierre ? 'pais' : 'total') && (!paisCierre || r.id === paisCierre)) : [];
+    const G0 = dash.data('gastos'), F0 = dash.data('facturas_cont');
+    const gastoDia = {};
+    [...(G0.status === 'ok' ? G0.data : []), ...(F0.status === 'ok' ? F0.data.map((f) => ({ fecha: f.creada, valor: f.valor, pais: 'General' })) : [])].forEach((g) => { if (!g.fecha || (paisCierre && g.pais !== paisCierre)) return; gastoDia[g.fecha] = (gastoDia[g.fecha] || 0) + (g.valor || 0); });
+    const porDia = {}; dia.forEach((r) => { porDia[r.fecha] = r; });
+    const mesAct = HOY.slice(0, 7), dHoy = Number(HOY.slice(8, 10));
+    const mesAnt = (() => { const y = Number(mesAct.slice(0, 4)), m = Number(mesAct.slice(5, 7)); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
+    const finMes = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+    const serie = (ym, hasta) => { let v = 0, c = 0, u = 0, n = 0, g = 0; const out = []; for (let d = 1; d <= hasta; d++) { const f = ym + '-' + String(d).padStart(2, '0'); const r = porDia[f] || {}; v += r.ventas_cop || 0; c += (r.gasto_iva || 0) + (gastoDia[f] || 0); g += r.gasto || 0; n += r.ventas_n || 0; u = v - c; out.push({ d, f, ventas: v, costos: c, utilidad: u, ventas_n: n, gasto: g }); } return out; };
+    const sAct = serie(mesAct, dHoy), sAnt = serie(mesAnt, finMes(mesAnt));
+    const aHoy = sAct[sAct.length - 1] || { ventas: 0, costos: 0, utilidad: 0, ventas_n: 0, gasto: 0 };
+    const antMismo = sAnt[Math.min(dHoy, sAnt.length) - 1] || { ventas: 0, costos: 0, utilidad: 0, ventas_n: 0, gasto: 0 };
+    const antFull = sAnt[sAnt.length - 1] || antMismo;
+    const nomMes = (ym) => MESES_L[Number(ym.slice(5, 7)) - 1];
+    $('bit-tit').textContent = nomMes(mesAct).charAt(0).toUpperCase() + nomMes(mesAct).slice(1) + ' (1 al ' + dHoy + ') frente a ' + nomMes(mesAnt) + ' al mismo día' + (paisCierre ? ' · ' + paisCierre : '');
+    const bk = $('bit-kpis'); bk.replaceChildren();
+    const roasDe = (x) => (x.gasto > 0 ? x.ventas / (x.gasto * 1.19) : null);
+    [['Ventas', 'ventas', cop], ['Pauta + gastos', 'costos', cop, true], ['Utilidad', 'utilidad', cop], ['N.º de ventas', 'ventas_n', num], ['ROAS', 'roas', null]].forEach(([lb, k, fmt_, alReves]) => {
+      const a = k === 'roas' ? roasDe(aHoy) : aHoy[k], b = k === 'roas' ? roasDe(antMismo) : antMismo[k], full = k === 'roas' ? roasDe(antFull) : antFull[k];
+      const fx = (v) => (v === null || v === undefined ? '—' : fmt_ ? fmt_.format(Math.round(v)) : dec.format(v));
+      const c = document.createElement('div'); c.className = 'bit-k';
+      const l1 = document.createElement('span'); l1.className = 'lb'; l1.textContent = lb;
+      const v1 = document.createElement('span'); v1.className = 'v'; v1.textContent = fx(a);
+      const s1 = document.createElement('span'); s1.className = 's';
+      if (b) { const pc = ((a - b) / Math.abs(b)) * 100; const sp = document.createElement('span'); const bueno = alReves ? pc <= 0 : pc >= 0; sp.className = bueno ? 'up' : 'dn'; sp.textContent = (pc >= 0 ? '▲ ' : '▼ ') + num.format(Math.abs(Math.round(pc))) + '%'; s1.append(sp, document.createTextNode(' vs ' + fx(b) + ' en ' + nomMes(mesAnt) + ' al día ' + Math.min(dHoy, sAnt.length))); }
+      else s1.textContent = 'Sin datos de ' + nomMes(mesAnt) + ' al mismo día';
+      const s2 = document.createElement('span'); s2.className = 's'; s2.style.display = 'block'; s2.textContent = nomMes(mesAnt).charAt(0).toUpperCase() + nomMes(mesAnt).slice(1) + ' completo: ' + fx(full);
+      c.append(l1, v1, s1, s2); bk.appendChild(c);
+    });
+    // Línea acumulada: mes actual vs mes anterior, por día del mes
+    const ba = $('bit-acum'); ba.replaceChildren();
+    document.querySelectorAll('#bit-met [data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === bitMet)));
+    const COLA = '#F5B800', COLB = tc('rgba(148,163,184,.85)');
+    $('bit-leg').innerHTML = '<span><i style="background:' + COLA + '"></i>' + nomMes(mesAct) + ' (en curso)</span><span><i style="background:' + COLB + '"></i>' + nomMes(mesAnt) + '</span>';
+    $('bit-acum-nota').textContent = (bitMet === 'utilidad' ? 'Ventas − pauta con IVA − gastos' : bitMet === 'ventas' ? 'Ventas en pesos' : 'Pauta con IVA + gastos') + ', sumando desde el día 1 de cada mes. Así ves si este mes va por encima o por debajo del anterior.';
+    if (sAnt.length || sAct.length) {
+      const W = Math.max(ba.clientWidth, 300), H = 240, m = { t: 14, r: 60, b: 28, l: 64 };
+      const x = d3.scaleLinear([1, 31], [m.l, W - m.r]);
+      const vals = [...sAct, ...sAnt].map((r) => r[bitMet]);
+      const y = d3.scaleLinear([Math.min(0, d3.min(vals) || 0), Math.max(1, d3.max(vals) || 1)], [H - m.b, m.t]).nice();
+      const svg = d3.select(ba).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+      svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+      svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues([1, 5, 10, 15, 20, 25, 31]).tickFormat((d) => 'día ' + d).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+      if (y.domain()[0] < 0) svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).attr('stroke', tc('rgba(255,255,255,.25)'));
+      svg.append('line').attr('x1', x(15.5)).attr('x2', x(15.5)).attr('y1', m.t).attr('y2', H - m.b).attr('stroke', tc('rgba(255,255,255,.12)')).attr('stroke-dasharray', '3 4');
+      const ln = d3.line().x((r) => x(r.d)).y((r) => y(r[bitMet]));
+      svg.append('path').datum(sAnt).attr('d', ln).attr('fill', 'none').attr('stroke', COLB).attr('stroke-width', 2).attr('stroke-dasharray', '5 4');
+      svg.append('path').datum(sAct).attr('d', ln).attr('fill', 'none').attr('stroke', COLA).attr('stroke-width', 3);
+      const fin = (s, col, nombre) => { const r = s[s.length - 1]; if (!r) return; svg.append('circle').attr('cx', x(r.d)).attr('cy', y(r[bitMet])).attr('r', 4).attr('fill', col); svg.append('text').attr('x', x(r.d) + 6).attr('y', y(r[bitMet]) + 4).attr('font-size', 11).attr('fill', col).text('$' + corto.format(r[bitMet])); };
+      fin(sAnt, COLB); fin(sAct, COLA);
+      svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+        .on('mousemove', (ev) => { const [mx, my] = d3.pointer(ev, ba); const d = Math.max(1, Math.min(31, Math.round(x.invert(d3.pointer(ev)[0])))); const a = sAct[d - 1], b = sAnt[d - 1]; mostrarTip(ba, mx, my, [['Día ' + d, 'd'], [nomMes(mesAct) + ': ' + (a ? cop.format(a[bitMet]) : '—'), '', COLA], [nomMes(mesAnt) + ': ' + (b ? cop.format(b[bitMet]) : '—'), '', COLB], ...(a && b ? [['Diferencia: ' + cop.format(a[bitMet] - b[bitMet]), 'd']] : [])]); })
+        .on('mouseleave', ocultarTip);
+    }
+
+    // Barras por quincena (desde el primer cierre guardado, o la última quincena con datos), con su valor encima
+    const hc = $('hist-chart');
+    const C = dash.data('cierres');
+    const ci = C.status === 'ok' ? C.data.filter((c) => /-Q[12]$/.test(c.id)) : [];
+    const primera = ci.length ? ci.map((c) => c.id).sort()[0] : null;
+    let quinc = tots.filter((x) => x.tipo === 'Quincena' && (!primera || x.periodo >= primera));
+    if (!primera) quinc = quinc.slice(-4);
+    const hist = paisCierre ? quinc.map((x) => filasLP.find((r) => r.periodo === x.periodo && r.pais === paisCierre) || { ...vacia(paisCierre), periodo: x.periodo, tipo: 'Quincena', completo: x.completo }) : quinc;
+    hc.replaceChildren();
+    hc.dataset.source = paisCierre ? 'liquidacion_paises' : 'liquidacion';
+    if (hist.length) {
+      const W = Math.max(hc.clientWidth, 300), H = 270, m = { t: 26, r: 10, b: 40, l: 60 };
+      const SER = [['ventas', '#F5B800'], ['costos', '#60A5FA'], ['util', '#2DD4BF']];
+      const datos = hist.map((h) => ({ ...h, costos: (h.pauta_iva || 0) + (h.gastos || 0), util: paisCierre ? h.utilidad : h.utilidad_total }));
+      const x0 = d3.scaleBand(datos.map((h) => h.periodo), [m.l, W - m.r]).padding(0.25);
+      const x1 = d3.scaleBand(SER.map((z) => z[0]), [0, x0.bandwidth()]).padding(0.12);
+      const lo = Math.min(0, d3.min(datos, (h) => h.util)), hi = Math.max(1, d3.max(datos, (h) => Math.max(h.ventas, h.costos, h.util)));
+      const y = d3.scaleLinear([lo, hi], [H - m.b, m.t]).nice();
+      const svg = d3.select(hc).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
+      svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+      svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+      const etqQ = (k) => (k.endsWith('Q1') ? '1–15 ' : '16–fin ') + MESES[Number(k.slice(5, 7)) - 1];
+      svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x0).tickFormat(etqQ).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
+      svg.append('g').selectAll('text').data(datos).join('text').attr('x', (h) => x0(h.periodo) + x0.bandwidth() / 2).attr('y', H - 6).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', tc('rgba(255,255,255,.5)')).text((h) => (h.guardado ? '✓ guardado' : h.completo ? 'sin guardar' : 'en curso'));
+      const grp = svg.append('g').selectAll('g').data(datos).join('g').attr('transform', (h) => `translate(${x0(h.periodo)},0)`);
+      const bw = Math.min(34, x1.bandwidth());
+      grp.selectAll('rect').data((h) => SER.map(([k, col]) => ({ h, k, col, v: h[k] || 0 }))).join('rect')
+        .attr('x', (d) => x1(d.k) + (x1.bandwidth() - bw) / 2).attr('width', bw).attr('y', (d) => y(Math.max(0, d.v))).attr('height', (d) => Math.max(1, Math.abs(y(d.v) - y(0)))).attr('rx', 4)
+        .attr('fill', (d) => (d.k === 'util' && d.v < 0 ? '#FB7185' : d.col)).attr('fill-opacity', (d) => (d.h.completo ? 1 : 0.45))
+        .on('mousemove', (ev, d) => { const [mx, my] = d3.pointer(ev, hc); mostrarTip(hc, mx, my, [[etq(d.h) + (paisCierre ? ' · ' + paisCierre : ''), 'd'], ['Ventas ' + cop.format(d.h.ventas), '', '#F5B800'], ['Pauta + gastos ' + cop.format(d.h.costos), '', '#60A5FA'], ['Utilidad ' + cop.format(d.h.util), '', '#2DD4BF'], ...(paisCierre ? [] : [['Cada socio ' + cop.format(d.h.socio1), 'd']])]); })
+        .on('mouseleave', ocultarTip);
+      grp.selectAll('text.vl').data((h) => SER.map(([k]) => ({ h, k, v: h[k] || 0 }))).join('text').attr('class', 'vl')
+        .attr('x', (d) => x1(d.k) + x1.bandwidth() / 2).attr('y', (d) => y(Math.max(0, d.v)) - 5).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('font-weight', 600).attr('fill', tc('rgba(255,255,255,.85)')).text((d) => corto.format(d.v));
+    }
+    // Tabla de cierres guardados (solo quincenas; lo que realmente se pagó)
+    $('cierres-vacio').hidden = ci.length > 0 || C.status !== 'ok';
+    const nomQ = (id) => (id.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(id.slice(5, 7)) - 1] + ' ' + id.slice(0, 4);
+    tabla($('t-cierres'), [['id', 'Cierre'], ['ventas', 'Ventas', 'num'], ['pauta_iva', 'Pauta IVA', 'num'], ['gastos', 'Gastos', 'num'], ['utilidad_total', 'Utilidad', 'num'], ['proveedores', 'Proveedores', 'num'], ['nomina', 'Nómina', 'num'], ['empresa', 'Empresa', 'num'], ['diezmo', 'Diezmo', 'num'], ['socio1', 'Anthony', 'num'], ['socio2', 'Alejandra', 'num'], ['pcts', '% usados']], [...ci].sort((a, b) => b.id.localeCompare(a.id)), {
+      key: 'id',
+      celda: (td, c, f) => { if (c === 'id') { td.textContent = nomQ(f.id); return true; } if (c === 'pcts') { td.textContent = 'Nómina ' + num.format(f.pct_trab || 0) + '% · Empresa ' + num.format(f.pct_emp || 0) + '%' + (f.pct_diezmo ? ' · Diezmo ' + num.format(f.pct_diezmo) + '%' : ''); td.style.whiteSpace = 'nowrap'; return true; } return false; },
+    });
+
+    // ---------- Avances de proveedores ----------
+    dibujarAvances(tots, filasLP, etq);
+    dibujarMeta(tots);
+  }
+
+  function dibujarConfig() {
+    const C = dash.data('config');
+    if (C.status !== 'ok') return;
+    tabla($('t-config'), [['nombre', 'Parámetro'], ['valor', 'Porcentaje', 'num'], ['nota', 'Cómo se aplica']], C.data.filter((r) => r.tipo === 'porcentaje'), { key: 'parametro', celda: (td, c, f) => { if (c === 'valor') { td.textContent = f.valor === null ? '—' : num.format(f.valor) + '%'; return true; } return false; } });
+    tabla($('t-equipo'), [['nombre', 'Persona'], ['rol', 'Rol'], ['acceso', 'Usuario en la app'], ['acc', '']], C.data.filter((r) => r.tipo === 'equipo'), {
+      key: 'parametro',
+      celda: (td, c, f) => {
+        if (c === 'acceso') { const sp = document.createElement('span'); const ok = f.usuario_cr && f.huella_cr; sp.className = 'ag-pill ' + (ok ? 'r-Escalar' : 'r-Sin'); sp.textContent = ok ? 'Usuario: ' + f.usuario_cr : 'Sin usuario propio'; td.appendChild(sp); if (f.apodo) { const ap = document.createElement('div'); ap.className = 'f-nota'; ap.textContent = 'Saludo: Hola, ' + f.apodo; td.appendChild(ap); } return true; }
+        if (c !== 'acc') return false;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x'; b.textContent = eqEdicion === f.fila ? 'Cerrar' : f.usuario_cr ? 'Cambiar' : 'Crear usuario';
+        b.addEventListener('click', () => { eqEdicion = eqEdicion === f.fila ? null : f.fila; dibujar(); }); td.appendChild(b); return true;
+      },
+      despues: (tr, f, tb) => {
+        if (eqEdicion !== f.fila) return;
+        const r = tb.insertRow(); r.className = 'sub'; const td = r.insertCell(); td.colSpan = 4;
+        const fm = document.createElement('div'); fm.className = 'f-pago';
+        const mk = (lb, tipo, val, ph) => { const l = document.createElement('label'); l.textContent = lb; const i = document.createElement('input'); i.className = 'ag-in'; i.type = tipo; i.value = val || ''; i.placeholder = ph || ''; i.autocomplete = 'off'; i.spellcheck = false; l.appendChild(i); fm.appendChild(l); return i; };
+        const iu = mk('Usuario', 'text', f.usuario_cr || sinTilde(f.nombre).split(/\s+/)[0], 'ej. anthony');
+        const ic = mk('Clave' + (f.huella_cr ? ' (vacía = no cambiarla)' : ''), 'text', '', 'mínimo 6 caracteres');
+        const ia = mk('Apodo para el saludo', 'text', f.apodo || sugerirApodo(f.nombre), 'ej. Thony');
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+        ok.addEventListener('click', async () => {
+          const u = iu.value.trim().toLowerCase(), cl = ic.value, apo = ia.value.trim();
+          if (u && !/^[a-z0-9._-]{3,30}$/.test(u)) { avisar('eq-msg', 'El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.', false); return; }
+          if (cl && cl.length < 6) { avisar('eq-msg', 'La clave debe tener al menos 6 caracteres.', false); return; }
+          if (u && !cl && !f.huella_cr) { avisar('eq-msg', 'Ponle una clave.', false); return; }
+          const ocupadoPor = C.data.find((x) => (x.tipo === 'equipo' || x.tipo === 'trabajador') && x.fila !== f.fila && (x.usuario_cr || '').toLowerCase() === u && u);
+          if (ocupadoPor) { avisar('eq-msg', 'Ese usuario ya lo tiene ' + ocupadoPor.nombre + '.', false); return; }
+          ok.disabled = true; ok.textContent = 'Guardando…';
+          try {
+            const huella = !u ? '' : cl ? await huellaClave(cl) : f.huella_cr;
+            await escribir('update_values', { range: 'Config!D' + f.fila + ':F' + f.fila, values: [[u, huella, apo]] });
+            avisar('eq-msg', f.nombre + (u ? ' entra con el usuario «' + u + '»' + (cl ? ' y la clave que pusiste' : '') + '; el saludo dirá «Hola, ' + (apo || f.nombre.split(' ')[0]) + '».' : ': sin usuario propio (sigue entrando con la clave de siempre).'), true);
+            eqEdicion = null; dash.refresh('config');
+          } catch (e) { avisar('eq-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar'; }
+        });
+        fm.appendChild(ok); td.appendChild(fm);
+      },
+    });
+    const trabs = C.data.filter((r) => r.tipo === 'trabajador');
+    const suma = trabs.reduce((x, r) => x + (r.valor || 0), 0);
+    $('trab-vacio').hidden = trabs.length > 0;
+    $('trab-nota').textContent = trabs.length ? 'Nómina total: ' + num.format(suma) + '% de la utilidad del periodo (suma de los % de cada trabajador).' : 'Cada trabajador cobra su % de la utilidad del periodo. La nómina total es la suma de esos %.';
+    tabla($('t-trab'), [['nombre', 'Trabajador'], ['valor', '% de pago', 'num'], ['nota', 'Nota'], ['creativos', 'Acceso a Creativos'], ['acciones', '']], trabs, {
+      key: 'parametro',
+      celda: (td, c, f) => {
+        if (c === 'valor') { td.textContent = f.valor === null ? '—' : num.format(f.valor) + '%'; return true; }
+        if (c === 'creativos') { const sp = document.createElement('span'); const ok = f.usuario_cr && f.huella_cr; sp.className = 'ag-pill ' + (ok ? 'r-Escalar' : 'r-Sin'); sp.textContent = ok ? 'Usuario: ' + f.usuario_cr : f.usuario_cr ? 'Falta la clave' : 'Sin acceso'; td.appendChild(sp); if (f.apodo) { const ap = document.createElement('div'); ap.className = 'f-nota'; ap.textContent = 'Saludo: Hola, ' + f.apodo; td.appendChild(ap); } return true; }
+        if (c !== 'acciones') return false;
+        const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'ag-x'; ed.textContent = 'Editar'; ed.style.marginRight = '12px';
+        ed.addEventListener('click', () => { trabEdicion = f; $('w-nombre').value = f.nombre; $('w-pct').value = f.valor ?? ''; $('w-nota').value = f.nota || ''; $('w-usuario').value = f.usuario_cr || ''; $('w-clave').value = ''; $('w-apodo').value = f.apodo || ''; $('w-apodo').dataset.auto = ''; $('w-clave-op').textContent = f.huella_cr ? '(déjala vacía para no cambiarla)' : '(opcional)'; $('w-guardar').textContent = 'Guardar cambios'; $('w-cancelar').hidden = false; });
+        const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
+        bt.addEventListener('click', async () => {
+          if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
+          bt.disabled = true;
+          try { await escribir('batch_clear_values', { ranges: ['Config!A' + f.fila + ':F' + f.fila] }); avisar('w-msg', f.nombre + ' eliminado.', true); dash.refresh('config'); }
+          catch (e) { avisar('w-msg', textoError(e), false); bt.disabled = false; }
+        });
+        td.append(ed, bt); return true;
+      },
+    });
+    const pcts = C.data.filter((r) => r.tipo === 'porcentaje');
+    const val = (re, i) => { const f = re ? pcts.find((r) => re.test(r.parametro)) : pcts.filter((r) => /^socio/i.test(r.parametro))[i]; return f ? f.valor : null; };
+    [['c-prov', val(/proveedor/i)], ['c-trab', trabs.length ? suma : val(/trabajador/i)], ['c-emp', val(/empresa/i)], ['c-diez', pcts.find((r) => /diezmo/i.test(r.parametro)) ? val(/diezmo/i) : 10], ['c-s1', val(null, 0)], ['c-s2', val(null, 1)]].forEach(([id, v]) => { const el = $(id); if (el !== document.activeElement && !el.dataset.sucio) el.value = v ?? ''; });
+    $('c-trab').readOnly = trabs.length > 0;
+    $('c-trab-l').firstChild.textContent = trabs.length ? 'Trabajadores (suma de la lista de abajo)' : 'Trabajadoras (% utilidad total)';
+  }
+
+  // ---------- Reparto de un gasto entre países ----------
+  let gPaisesLista = [], gSel = [], gPct = {};
+  let gExp = null, gPagoEd = null;
+  // Reparte un valor entero según porcentajes; la última parte absorbe el redondeo para que sumen exacto
+  const repartir = (valor, pcts) => { let acum = 0; return pcts.map((p, i) => { if (i === pcts.length - 1) return valor - acum; const v = Math.round((valor * p) / 100); acum += v; return v; }); };
+  const igualar = () => { const n = gSel.length; if (!n) return; const base = Math.floor((100 / n) * 100) / 100; gSel.forEach((x, i) => { gPct[x] = i === n - 1 ? Math.round((100 - base * (n - 1)) * 100) / 100 : base; }); };
+  const pintarRepartoGasto = (soloValores) => {
+    const ch = $('g-paises'), cj = $('g-pcts');
+    if (!soloValores) {
+      ch.replaceChildren();
+      const mk = (txt, activo, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = txt; b.setAttribute('aria-pressed', String(activo)); b.addEventListener('click', fn); ch.appendChild(b); };
+      mk('General', !gSel.length, () => { gSel = []; gPct = {}; pintarRepartoGasto(); });
+      gPaisesLista.forEach((x) => mk(x, gSel.includes(x), () => { gSel = gSel.includes(x) ? gSel.filter((y) => y !== x) : [...gSel, x]; igualar(); pintarRepartoGasto(); }));
+      if (gPaisesLista.length > 1) mk('Todos los países', gSel.length === gPaisesLista.length, () => { gSel = [...gPaisesLista]; igualar(); pintarRepartoGasto(); });
+    }
+    cj.hidden = gSel.length < 1;
+    if (!gSel.length) { cj.replaceChildren(); return; }
+    const valor = Math.round(Number($('g-valor').value)) || 0;
+    const partes = repartir(valor, gSel.map((x) => Number(gPct[x]) || 0));
+    if (!soloValores || cj.querySelectorAll('.g-fila').length !== gSel.length) {
+      cj.replaceChildren();
+      gSel.forEach((x) => {
+        const f = document.createElement('label'); f.className = 'g-fila';
+        const n = document.createElement('span'); n.className = 'g-n'; n.textContent = x;
+        const inp = document.createElement('input'); inp.type = 'number'; inp.className = 'ag-in'; inp.min = '0'; inp.max = '100'; inp.step = '0.5'; inp.value = gPct[x]; inp.dataset.pais = x; inp.setAttribute('aria-label', '% de ' + x);
+        inp.addEventListener('input', () => { gPct[x] = inp.value === '' ? '' : Number(inp.value); pintarRepartoGasto(true); });
+        const pc = document.createElement('span'); pc.className = 'g-pc'; pc.textContent = '%';
+        const v = document.createElement('span'); v.className = 'g-v'; v.dataset.pais = x;
+        f.append(n, inp, pc, v); cj.appendChild(f);
+      });
+      const pie = document.createElement('div'); pie.className = 'g-pie'; cj.appendChild(pie);
+      if (gSel.length > 1) { const eq = document.createElement('button'); eq.type = 'button'; eq.className = 'ag-x'; eq.textContent = 'Repartir en partes iguales'; eq.addEventListener('click', () => { igualar(); pintarRepartoGasto(); }); cj.appendChild(eq); }
+    }
+    gSel.forEach((x, i) => { const v = cj.querySelector('.g-v[data-pais="' + x + '"]'); if (v) v.textContent = valor ? cop.format(partes[i]) : '—'; });
+    const tot = gSel.reduce((s, x) => s + (Number(gPct[x]) || 0), 0);
+    const pie = cj.querySelector('.g-pie'); pie.textContent = 'Total ' + dec.format(tot) + '%' + (valor ? ' · ' + cop.format(valor) : '') + (Math.abs(tot - 100) > 0.01 ? ' — debe sumar 100%' : ' ✓');
+    pie.className = 'g-pie ' + (Math.abs(tot - 100) > 0.01 ? 'ag-neg' : 'ag-pos');
+  };
+
+  // ---------- Escritura en la hoja (con los conectores del visor) ----------
+  const HOJA = '1f0jljK5Pxt908HcQuAO9xorqN9XaVH2PdlkIBLIKLvw';
+  let mcpProm = null;
+  const conMcp = () => {
+    if (!mcpProm) mcpProm = window.claude && typeof window.claude.use === 'function' ? Promise.resolve(window.claude.use('mcp')).catch(() => null) : Promise.resolve(null);
+    return mcpProm;
+  };
+  const escribir = async (tool, input) => {
+    const m = await conMcp();
+    if (!m) { const e = new Error('sin_mcp'); e.code = 'sin_mcp'; throw e; }
+    const r = await m.callTool('Google Sheets', tool, { spreadsheetId: HOJA, ...input }, { cache: false });
+    return r && r.payload;
+  };
+  const textoError = (e) => {
+    const c = e && e.code;
+    if (c === 'sin_mcp') return 'Este visor no deja escribir desde el dashboard. Anótalo en la hoja o pídemelo en un chat.';
+    if (c === 'not_in_manifest' || c === 'not_granted' || c === 'denied' || c === 'consent_denied') return 'Hay que permitir que el dashboard use Google Sheets (se pide al guardar). Si lo rechazaste, ábrelo de nuevo y acepta.';
+    if (c === 'server_not_connected' || c === 'needs_reauth') return 'Conecta (o vuelve a conectar) Google Sheets en tu cuenta de Claude.';
+    return 'No se pudo guardar: ' + ((e && (e.message || c)) || 'error desconocido');
+  };
+  const avisar = (id, txt, ok) => { const el = $(id); el.textContent = txt; el.className = 'ag-msg ' + (ok ? 'ok' : 'err'); };
+  const ocupado = (btn, si) => { btn.disabled = si; btn.style.opacity = si ? '.5' : ''; };
+
+  // Gastos: se cargan a General, a un país o repartidos entre varios con el % de cada uno.
+  // Un gasto repartido se guarda como una fila por país (con su parte en COP), así el cierre de cada país lo descuenta.
+  const pctsDe = () => Object.fromEntries(gSel.map((x) => [x, Number(gPct[x])]));
+  $('g-guardar').addEventListener('click', async (ev) => {
+    const fecha = $('g-fecha').value, concepto = $('g-concepto').value.trim(), valor = Math.round(Number($('g-valor').value));
+    if (!fecha || !concepto || !(valor > 0)) { avisar('g-msg', 'Completa fecha, concepto, quién lo pagó y un valor mayor a 0.', false); return; }
+    const quien = $('g-quien').value;
+    const pagado = $('g-estado').value === 'Pagado', fpago = pagado ? $('g-fpago').value || HOY : '';
+    if (pagado && fpago < fecha) { avisar('g-msg', 'La fecha de pago no puede ser antes de la fecha de la factura.', false); return; }
+    const usd = $('g-moneda').value === 'USD' ? Number($('g-usd').value) : 0, tasaU = Number($('g-tasa').value);
+    if ($('g-moneda').value === 'USD' && !(usd > 0 && tasaU > 0)) { avisar('g-msg', 'Pon el valor en dólares y la tasa del dólar.', false); return; }
+    const notaUsd = usd ? 'USD ' + dec.format(usd) + ' × ' + num.format(tasaU) : '';
+    let filasG;
+    const prodG = $('g-producto').value;
+    if (!prodG) { avisar('g-msg', 'Elige de qué producto es la factura: Arte o Peque. Cada uno lleva sus propios gastos.', false); return; }
+    if (!gSel.length) filasG = [[fecha, concepto, '', valor, quien, notaUsd || 'desde el dashboard', 'General', pagado ? 'Pagado' : 'Pendiente', fpago, prodG]];
+    else {
+      const pc = pctsDe();
+      const total = gSel.reduce((s, x) => s + (Number.isFinite(pc[x]) ? pc[x] : NaN), 0);
+      if (!Number.isFinite(total) || gSel.some((x) => !(pc[x] > 0))) { avisar('g-msg', 'Pon un porcentaje mayor a 0 para cada país elegido.', false); return; }
+      if (Math.abs(total - 100) > 0.01) { avisar('g-msg', 'Los porcentajes suman ' + dec.format(total) + '%: deben sumar 100%.', false); return; }
+      const partes = repartir(valor, gSel.map((x) => pc[x]));
+      const nota = (gSel.length > 1 ? 'Repartido de ' + cop.format(valor) + ': ' + gSel.map((x) => x + ' ' + num.format(pc[x]) + '%').join(' · ') : 'desde el dashboard') + (notaUsd ? ' · ' + notaUsd : '');
+      filasG = gSel.map((x, i) => [fecha, concepto, '', partes[i], quien, nota, x, pagado ? 'Pagado' : 'Pendiente', fpago, prodG]);
+    }
+    ocupado(ev.target, true); avisar('g-msg', 'Guardando…', true);
+    try {
+      await escribir('append_values', { range: 'Gastos!A1:J1', values: filasG });
+      avisar('g-msg', (pagado ? 'Pagada y guardada en «Pagos efectuados»: ' : 'Guardada en «Pendiente de pago»: ') + concepto + ' · ' + cop.format(valor) + ' · ' + 'de ' + prodG + ' · ' + (filasG.length > 1 ? filasG.map((f) => f[6] + ' ' + cop.format(f[3])).join(' · ') : 'cargado a ' + filasG[0][6]) + '.', true);
+      $('g-concepto').value = ''; $('g-valor').value = ''; $('g-usd').value = ''; gSel = []; gPct = {}; pintarRepartoGasto();
+      dash.refresh('gastos');
+    } catch (e) { avisar('g-msg', textoError(e), false); }
+    ocupado(ev.target, false);
+  });
+  $('g-valor').addEventListener('input', () => pintarRepartoGasto(true));
+  if (!$('g-fpago').value) $('g-fpago').value = HOY;
+
+  // Estado del pago y moneda del formulario
+  const syncPagoG = () => { const p = $('g-estado').value === 'Pagado'; $('g-fpago-l').hidden = !p; if (p && !$('g-fpago').value) $('g-fpago').value = HOY; };
+  $('g-estado').addEventListener('change', syncPagoG); syncPagoG();
+  const calcUsd = () => { if ($('g-moneda').value !== 'USD') return; const u = Number($('g-usd').value), t = Number($('g-tasa').value); $('g-valor').value = u > 0 && t > 0 ? Math.round(u * t) : ''; pintarRepartoGasto(true); };
+  let tasaPedida = false;
+  const tasaUsdHoja = () => { const T = dash.data('tasas'); if (T.status !== 'ok') return null; for (let i = T.data.length - 1; i >= 0; i--) { const t = T.data[i]; if (t.USD > 0) return { tasa: t.USD, fecha: t.fecha }; } return null; };
+  const syncMoneda = () => {
+    const usd = $('g-moneda').value === 'USD';
+    document.querySelectorAll('.g-usd').forEach((l) => { l.hidden = !usd; });
+    $('g-valor').readOnly = usd; $('g-valor').title = usd ? 'Se calcula con los dólares y la tasa' : '';
+    if (usd && !$('g-tasa').value) {
+      // Primero la tasa USD de la pestaña Tasas (la misma para los dos socios); solo si la hoja no tiene USD, la de internet
+      const th = tasaUsdHoja();
+      if (th) { $('g-tasa').value = Math.round(th.tasa); $('g-tasa').title = 'Tasa del dólar de la pestaña Tasas (' + th.fecha + '): la misma para los dos socios. Puedes cambiarla si el banco te cobró otra.'; }
+      else if (!tasaPedida) {
+        tasaPedida = true;
+        fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((j) => { const t = j && j.rates && j.rates.COP; if (t && !$('g-tasa').dataset.sucio) { $('g-tasa').value = Math.round(t); $('g-tasa').title = 'Tasa de internet de hoy. Agrega una columna USD en la pestaña Tasas para que sea la misma para los dos.'; calcUsd(); } }).catch(() => {});
+        avisar('g-msg', 'La pestaña Tasas no tiene columna USD: se usa la tasa de internet de hoy. Revísala antes de guardar.', false);
+      }
+    }
+    calcUsd();
+  };
+  $('g-moneda').addEventListener('change', syncMoneda);
+  $('g-usd').addEventListener('input', calcUsd);
+  $('g-tasa').addEventListener('input', () => { $('g-tasa').dataset.sucio = '1'; calcUsd(); });
+
+  // Porcentajes
+  ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2', 'c-diez'].forEach((id) => $(id).addEventListener('input', () => { $(id).dataset.sucio = '1'; }));
+  $('c-guardar').addEventListener('click', async (ev) => {
+    const v = ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2'].map((id) => Number($(id).value));
+    if (v.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) { avisar('c-msg', 'Cada porcentaje debe estar entre 0 y 100.', false); return; }
+    if (Math.abs(v[3] + v[4] - 100) > 0.001) { avisar('c-msg', 'Los porcentajes de los dos socios deben sumar 100.', false); return; }
+    const diez = Number($('c-diez').value);
+    if (!Number.isFinite(diez) || diez < 0 || diez > 100) { avisar('c-msg', 'El diezmo debe estar entre 0 y 100.', false); return; }
+    if (v[1] + v[2] + diez >= 100) { avisar('c-msg', 'Trabajadores + empresa + diezmo deben sumar menos de 100.', false); return; }
+    ocupado(ev.target, true); avisar('c-msg', 'Guardando…', true);
+    try {
+      await escribir('update_values', { range: 'Config!B2:B6', values: v.map((x) => [x]) });
+      // El diezmo vive en la fila 7 de Config (la fila libre antes de «Equipo con acceso»)
+      const Cf = dash.data('config'), fD = Cf.status === 'ok' ? Cf.data.find((r) => r.tipo === 'porcentaje' && /diezmo/i.test(r.parametro)) : null;
+      if (fD) await escribir('update_values', { range: 'Config!B' + fD.fila + ':B' + fD.fila, values: [[diez]] });
+      else await escribir('update_values', { range: 'Config!A7:C7', values: [['Diezmo', diez, '% de la utilidad después de pagar proveedores y trabajadoras (principio bíblico). Se descuenta antes de repartir entre los socios']] });
+      ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2', 'c-diez'].forEach((id) => { delete $(id).dataset.sucio; });
+      avisar('c-msg', 'Porcentajes guardados. El reparto ya los usa.', true);
+      dash.refresh('config');
+    } catch (e) { avisar('c-msg', textoError(e), false); }
+    ocupado(ev.target, false);
+  });
+
+  // Trabajadores
+  let trabEdicion = null, eqEdicion = null;
+  const APODOS = { natalia: 'Nati', alejandra: 'Alejis', anthony: 'Thony', antonio: 'Toño', valentina: 'Vale', daniela: 'Dani', daniel: 'Dani', gabriela: 'Gabi', mariana: 'Mari', maria: 'Mari', catalina: 'Cata', carolina: 'Caro', alejandro: 'Alejo', sebastian: 'Sebas', juliana: 'Juli', julian: 'Juli', camila: 'Cami', isabella: 'Isa', isabel: 'Isa', andrea: 'Andre', fernanda: 'Fer', fernando: 'Fer', francisco: 'Pacho', jose: 'Pepe', guadalupe: 'Lupe', manuela: 'Manu', manuel: 'Manu', santiago: 'Santi', nicolas: 'Nico', nicole: 'Nicol', laura: 'Lau', paula: 'Pau', sofia: 'Sofi', luisa: 'Lui', ana: 'Anita', diana: 'Didi', estefania: 'Tefa', stephania: 'Tefa', jessica: 'Jessi', johana: 'Joha', viviana: 'Vivi', veronica: 'Vero', patricia: 'Pati', claudia: 'Clau', alexandra: 'Alexa', tatiana: 'Tati', katherine: 'Kathe', carlos: 'Carlitos', andres: 'Andy', felipe: 'Pipe', ricardo: 'Richi', eduardo: 'Lalo', roberto: 'Beto', alberto: 'Beto', rodrigo: 'Rodri', ignacio: 'Nacho', guillermo: 'Memo', enrique: 'Quique', mauricio: 'Mao', natalie: 'Nati', nara: 'Nari' };
+  const sugerirApodo = (n) => { const p = sinTilde(n).split(/\s+/)[0]; if (!p) return ''; return APODOS[p] || (p.length > 5 ? p.charAt(0).toUpperCase() + p.slice(1, 4) + 'i' : p.charAt(0).toUpperCase() + p.slice(1)); };
+  const huellaClave = async (clave) => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('idealab|' + clave)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); };
+  const usuarioDe = (n) => sinTilde(n).split(/\s+/)[0].replace(/[^a-z0-9._-]/g, '');
+  $('w-nombre').addEventListener('input', () => { const a = $('w-apodo'); if (!a.value || a.dataset.auto === '1') { a.value = sugerirApodo($('w-nombre').value); a.dataset.auto = '1'; } });
+  $('w-apodo').addEventListener('input', () => { $('w-apodo').dataset.auto = ''; });
+  $('w-nombre').addEventListener('input', () => { const u = $('w-usuario'); if (!trabEdicion && (!u.value || u.dataset.auto === '1') && $('w-clave').value) { u.value = usuarioDe($('w-nombre').value); u.dataset.auto = '1'; } });
+  $('w-usuario').addEventListener('input', () => { $('w-usuario').dataset.auto = ''; });
+  $('w-clave').addEventListener('input', () => { const u = $('w-usuario'); if (!u.value && $('w-nombre').value) { u.value = usuarioDe($('w-nombre').value); u.dataset.auto = '1'; } });
+  const limpiarTrab = () => { trabEdicion = null; ['w-nombre', 'w-pct', 'w-nota', 'w-usuario', 'w-clave', 'w-apodo'].forEach((id) => { $(id).value = ''; }); $('w-clave-op').textContent = '(opcional)'; $('w-guardar').textContent = 'Agregar trabajador'; $('w-cancelar').hidden = true; };
+  $('w-cancelar').addEventListener('click', limpiarTrab);
+  $('w-guardar').addEventListener('click', async (ev) => {
+    const nombre = $('w-nombre').value.trim(), pctW = Number($('w-pct').value);
+    if (!nombre) { avisar('w-msg', 'Escribe el nombre del trabajador.', false); return; }
+    if (!Number.isFinite(pctW) || pctW <= 0 || pctW > 100) { avisar('w-msg', 'El % de pago debe ser mayor a 0 y máximo 100.', false); return; }
+    const C = dash.data('config');
+    const otros = C.status === 'ok' ? C.data.filter((r) => r.tipo === 'trabajador' && (!trabEdicion || r.fila !== trabEdicion.fila)) : [];
+    const emp = C.status === 'ok' ? (C.data.find((r) => r.tipo === 'porcentaje' && /empresa/i.test(r.parametro)) || {}).valor || 0 : 0;
+    const fDz = C.status === 'ok' ? C.data.find((r) => r.tipo === 'porcentaje' && /diezmo/i.test(r.parametro)) : null, dz = fDz ? fDz.valor || 0 : 10;
+    if (otros.reduce((x, r) => x + (r.valor || 0), 0) + pctW + emp + dz >= 100) { avisar('w-msg', 'Con este % la nómina + empresa + diezmo llegaría a 100% o más de la utilidad.', false); return; }
+    const usuario = $('w-usuario').value.trim().toLowerCase(), clave = $('w-clave').value;
+    if (usuario && !/^[a-z0-9._-]{3,30}$/.test(usuario)) { avisar('w-msg', 'El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.', false); return; }
+    if (clave && clave.length < 6) { avisar('w-msg', 'La clave para Creativos debe tener al menos 6 caracteres.', false); return; }
+    if (usuario && !clave && !(trabEdicion && trabEdicion.huella_cr)) { avisar('w-msg', 'Ponle una clave para que pueda entrar a Creativos.', false); return; }
+    if (usuario && otros.some((r) => (r.usuario_cr || '').toLowerCase() === usuario)) { avisar('w-msg', 'Ese usuario ya lo tiene otra persona.', false); return; }
+    ocupado(ev.target, true); avisar('w-msg', 'Guardando…', true);
+    try {
+      const huella = !usuario ? '' : clave ? await huellaClave(clave) : trabEdicion ? trabEdicion.huella_cr : '';
+      const fila = [nombre, pctW, $('w-nota').value.trim(), usuario, huella, $('w-apodo').value.trim() || sugerirApodo(nombre)];
+      if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':F' + trabEdicion.fila, values: [fila] });
+      else await escribir('append_values', { range: 'Config!A12:F12', values: [fila] });
+      avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
+      limpiarTrab();
+      dash.refresh('config');
+    } catch (e) { avisar('w-msg', textoError(e), false); }
+    ocupado(ev.target, false);
+  });
+
+  // Números
+  let enEdicion = null;
+  // Operador de cada número (columna L de la pestaña Numeros)
+  const OPERADORES = ['Claro', 'Tigo', 'Movistar', 'WOM', 'Virgin Mobile', 'Móvil Éxito', 'ETB'];
+  function llenarOperadores(se, actual) {
+    se.replaceChildren(new Option('— Sin operador —', ''));
+    const v = String(actual || '').trim(); const igual = OPERADORES.find((o) => o.toLowerCase() === v.toLowerCase());
+    [...OPERADORES, ...(v && !igual ? [v] : [])].forEach((o) => se.appendChild(new Option(o, o)));
+    se.value = igual || v;
+  }
+  llenarOperadores($('n-operador'), '');
+  // Un solo conteo para los dos productos: B1, B2, B3… (el producto va aparte, en la columna K)
+  const siguienteCodigo = () => { const pref = 'B'; const todosN = window.idealabProducto && window.idealabProducto.crudo('numeros'); const N = todosN ? { status: 'ok', data: todosN } : dash.data('numeros'); const usados = N.status === 'ok' ? N.data.filter((x) => String(x.codigo).trim().toUpperCase().startsWith(pref)).map((x) => Number(String(x.codigo).replace(/\D/g, '')) || 0) : []; return pref + (Math.max(0, ...usados) + 1); };
+  // Las campañas de un número ya no se marcan a mano (se detectan solas); se conserva lo que haya en la columna J
+  let nCamps = new Set();
+  const limpiarNum = () => {
+    enEdicion = null; nCamps = new Set(); delete $('n-prod').dataset.editando;
+    { const ef = window.idealabProducto.efectivo(); $('n-prod').value = ef === 'peque' ? 'Peque' : 'Arte'; }
+    ['n-numero', 'n-celular', 'n-pais', 'n-portafolio', 'n-nota'].forEach((id) => { $(id).value = ''; });
+    $('n-estado').value = 'CALENTAMIENTO'; $('n-inicio').value = HOY; $('n-codigo').value = siguienteCodigo(); $('n-operador').value = '';
+    document.querySelectorAll('.n-ed').forEach((l) => { l.hidden = true; });
+    $('n-guardar').textContent = 'Agregar número'; $('n-limpiar').hidden = true;
+  };
+  function editarNumero(f) {
+    enEdicion = f;
+    $('n-prod').value = valProd(window.idealabProducto.prodNum(f)); $('n-prod').dataset.editando = '1';
+    $('n-codigo').value = f.codigo; $('n-numero').value = f.numero; $('n-celular').value = f.celular; llenarOperadores($('n-operador'), f.operador); $('n-pais').value = f.pais; $('n-portafolio').value = f.portafolio;
+    $('n-estado').value = f.estado_hoja || 'CALENTAMIENTO'; $('n-inicio').value = /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) ? f.inicio : ''; $('n-nota').value = f.nota || '';
+    nCamps = new Set(f.campanas_asig || []);
+    document.querySelectorAll('.n-ed').forEach((l) => { l.hidden = false; });
+    $('n-guardar').textContent = 'Guardar cambios de ' + f.codigo; $('n-limpiar').hidden = false;
+    $('f-num').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  async function cambiarEstado(f, estado, sel) {
+    sel.disabled = true;
+    try { await escribir('update_values', { range: 'Numeros!F' + f.fila, values: [[estado]] }); avisar('n-msg', f.codigo + ' quedó en ' + estado + '.', true); dash.refresh('numeros'); }
+    catch (e) { avisar('n-msg', textoError(e), false); sel.value = f.estado_hoja; }
+    sel.disabled = false;
+  }
+  $('n-limpiar').addEventListener('click', limpiarNum);
+  $('n-guardar').addEventListener('click', async (ev) => {
+    const numero = $('n-numero').value.trim();
+    if (!numero) { avisar('n-msg', 'Escribe el número business.', false); return; }
+    if (!$('n-celular').value.trim()) { avisar('n-msg', 'Escribe en qué celular está.', false); return; }
+    const codigo = enEdicion ? enEdicion.codigo : siguienteCodigo();
+    const fila = [codigo, numero, $('n-celular').value.trim(), $('n-pais').value.trim().toUpperCase(), $('n-portafolio').value.trim().toUpperCase(), enEdicion ? $('n-estado').value : 'CALENTAMIENTO', $('n-inicio').value || HOY, enEdicion ? enEdicion.fan_page || '' : '', $('n-nota').value.trim(), [...nCamps].join(', '), $('n-prod').value, $('n-operador').value];
+    ocupado(ev.target, true); avisar('n-msg', 'Guardando…', true);
+    try {
+      await ponerTitulo('Numeros!K1'); await ponerTitulo('Numeros!L1', 'Operador');
+      if (enEdicion) await escribir('update_values', { range: 'Numeros!A' + enEdicion.fila + ':L' + enEdicion.fila, values: [fila] });
+      else await escribir('append_values', { range: 'Numeros!A1:L1', values: [fila] });
+      avisar('n-msg', (enEdicion ? 'Cambios guardados en ' : 'Número agregado como ') + codigo + (enEdicion ? '.' : ' en CALENTAMIENTO.'), true);
+      limpiarNum();
+      dash.refresh('numeros');
+    } catch (e) { avisar('n-msg', textoError(e), false); }
+    ocupado(ev.target, false);
+  });
+
+
+  // ---------- Logo 3D: se gira arrastrando y se enciende la luz al tocarlo ----------
+  (function logo3D() {
+    const stage = $('l3-stage'), obj = $('l3-obj'), host = $('logo3d'), sombra = $('l3-sombra');
+    if (!stage) return;
+    // Mientras carga el 3D de verdad (o si el equipo no tiene WebGL) se ve esta versión por capas
+    const CAPAS = 26, PROF = 0.85, MITAD = (CAPAS * PROF) / 2;
+    for (let i = 1; i < CAPAS; i++) { const z = MITAD - i * PROF, t = Math.abs(i - CAPAS / 2) / (CAPAS / 2); const c = document.createElement('div'); c.className = 'canto'; c.style.transform = 'translateZ(' + z.toFixed(2) + 'px)'; c.style.filter = 'brightness(' + (0.55 + 0.4 * t).toFixed(2) + ')'; obj.appendChild(c); }
+    [MITAD, -MITAD].forEach((z) => { const im = document.createElement('img'); im.src = 'logo-3d.png'; im.alt = ''; im.draggable = false; im.className = 'cara'; im.style.transform = 'translateZ(' + z + 'px)'; obj.appendChild(im); });
+
+    const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rx = -8, ry = 24, vx = 0, vy = 0, luz = 0, arr = null, movio = 0, t0 = performance.now(), ultimo = 0, gl = null;
+    const pintar = (t) => {
+      const flota = quieto ? 0 : Math.sin((t || 0) / 900) * 5;
+      const atras = Math.cos((ry * Math.PI) / 180) < 0;
+      if (gl) gl.pintar(rx, ry, flota, luz, atras, t || 0);
+      else obj.style.transform = 'translateY(' + flota.toFixed(2) + 'px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)' + (atras ? ' scaleX(-1)' : '');
+      sombra.style.transform = 'scaleX(' + (1 - flota / 40).toFixed(3) + ')'; sombra.style.opacity = String(0.8 - flota / 25);
+      host.style.setProperty('--luz', luz.toFixed(3));
+      host.style.setProperty('--sh', ((((ry % 360) + 360) % 180) / 180).toFixed(3));
+    };
+    const paso = (t) => {
+      const dt = Math.min(50, t - (paso.t || t)); paso.t = t;
+      if (!arr) {
+        ry += vy * dt / 16; rx += vx * dt / 16; vy *= 0.955; vx *= 0.94;
+        if (!quieto && Math.abs(vy) < 0.06 && Math.abs(vx) < 0.06) { const k = (t - t0) / 1000; ry += 0.14 * dt / 16; rx += (-8 + Math.sin(k * 0.7) * 9 - rx) * 0.02; }
+        rx = Math.max(-60, Math.min(60, rx));
+      }
+      luz = Math.max(0, luz - dt / 3200);
+      pintar(t);
+      if (host.offsetParent !== null) requestAnimationFrame(paso); else paso.corriendo = false;
+    };
+    const arrancar = () => { if (!paso.corriendo) { paso.corriendo = true; paso.t = 0; requestAnimationFrame(paso); } };
+    const chispas = () => {
+      const o = document.createElement('div'); o.className = 'l3-onda'; stage.appendChild(o); setTimeout(() => o.remove(), 900);
+      for (let i = 0; i < 14; i++) {
+        const c = document.createElement('i'); c.className = 'l3-chispa';
+        const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4, d = 70 + Math.random() * 80;
+        c.style.setProperty('--dx', (Math.cos(a) * d).toFixed(0) + 'px'); c.style.setProperty('--dy', (Math.sin(a) * d).toFixed(0) + 'px');
+        c.style.animationDelay = (Math.random() * 0.12).toFixed(2) + 's'; const tam = 5 + Math.random() * 7; c.style.width = c.style.height = tam.toFixed(0) + 'px';
+        stage.appendChild(c); setTimeout(() => c.remove(), 1200);
+      }
+    };
+    stage.addEventListener('pointerdown', (e) => { arr = { x: e.clientX, y: e.clientY, rx, ry }; movio = 0; ultimo = performance.now(); vx = vy = 0; stage.setPointerCapture(e.pointerId); arrancar(); });
+    stage.addEventListener('pointermove', (e) => {
+      if (!arr) return;
+      const dx = e.clientX - arr.x, dy = e.clientY - arr.y; movio = Math.max(movio, Math.abs(dx) + Math.abs(dy));
+      const nry = arr.ry + dx * 0.65, nrx = Math.max(-60, Math.min(60, arr.rx - dy * 0.5));
+      const ahora = performance.now(), d = Math.max(8, ahora - ultimo); vy = ((nry - ry) / d) * 16; vx = ((nrx - rx) / d) * 16; ultimo = ahora;
+      ry = nry; rx = nrx;
+    });
+    const soltar = () => { if (!arr) return; if (movio < 6) { luz = Math.min(1, luz + 0.5); vy += 4; if (!quieto) chispas(); } arr = null; t0 = performance.now(); };
+    stage.addEventListener('pointerup', soltar); stage.addEventListener('pointercancel', soltar);
+    const brand = document.querySelector('.ag-brand img'); if (brand) brand.addEventListener('click', () => { const b = document.querySelector('nav [data-v="inicio"]'); if (b) b.click(); });
+    pintar(0);
+    dash.onData(() => { if (host.offsetParent !== null) arrancar(); });
+    new MutationObserver(() => { if (host.offsetParent !== null) arrancar(); }).observe($('inicio'), { attributes: true, attributeFilter: ['hidden'] });
+
+    // ---- Versión 3D real con Three.js: pieza extruida con bisel dorado, luces y reflejos ----
+    const FORMA = [{"o":[[-0.0889,-0.4214],[-0.0881,-0.4278],[-0.0794,-0.4437],[-0.0659,-0.4571],[-0.0524,-0.4651],[-0.0397,-0.4683],[-0.0214,-0.4683],[-0.0087,-0.4651],[0.0032,-0.4579],[0.0198,-0.4413],[0.0278,-0.423],[0.0262,-0.4167],[0.0175,-0.4127],[-0.0786,-0.4127],[-0.0857,-0.4151]],"h":[]},{"o":[[-0.1222,-0.3722],[-0.1222,-0.377],[-0.119,-0.3841],[-0.1111,-0.3921],[-0.1016,-0.3952],[0.0421,-0.3944],[0.0532,-0.3897],[0.0611,-0.3762],[0.0611,-0.3706],[0.0556,-0.3611],[0.0516,-0.3571],[0.0397,-0.3532],[-0.0984,-0.3532],[-0.1119,-0.3571],[-0.1183,-0.3635]],"h":[]},{"o":[[-0.1571,-0.3008],[-0.1563,-0.3127],[-0.1524,-0.3206],[-0.1397,-0.331],[-0.1302,-0.3333],[0.0746,-0.3325],[0.0849,-0.3262],[0.0897,-0.3214],[0.0952,-0.3135],[0.096,-0.3103],[0.096,-0.2976],[0.0944,-0.2929],[0.0841,-0.281],[0.0714,-0.2746],[-0.1317,-0.2746],[-0.1389,-0.277],[-0.146,-0.2817],[-0.1532,-0.2889],[-0.1556,-0.2929]],"h":[]},{"o":[[-0.1643,-0.0079],[-0.1643,-0.0373],[-0.1619,-0.05],[-0.1571,-0.0587],[-0.1548,-0.0675],[-0.1444,-0.0849],[-0.123,-0.1119],[-0.1119,-0.1294],[-0.0929,-0.1476],[-0.0794,-0.1571],[-0.0738,-0.1587],[-0.0611,-0.1659],[-0.0357,-0.1706],[-0.023,-0.1706],[0.0032,-0.1659],[0.0159,-0.1587],[0.0214,-0.1571],[0.0413,-0.1421],[0.054,-0.1294],[0.0659,-0.1111],[0.0865,-0.0857],[0.0944,-0.073],[0.0984,-0.0619],[0.1032,-0.054],[0.1063,-0.0389],[0.1063,-0.0079],[0.1024,0.004],[0.0905,0.0159],[0.0857,0.0183],[0.073,0.0206],[0.0659,0.0206],[0.0452,0.0167],[0.0294,0.0079],[0.0,-0.0151],[-0.0048,-0.0159],[-0.0143,-0.0206],[-0.027,-0.023],[-0.0437,-0.0206],[-0.0579,-0.0151],[-0.0881,0.0087],[-0.0944,0.0111],[-0.0992,0.0151],[-0.1071,0.0183],[-0.1135,0.0183],[-0.123,0.0206],[-0.1444,0.0183],[-0.1492,0.0159],[-0.1611,0.0024]],"h":[]},{"o":[[-0.0278,0.0667],[-0.0365,0.0635],[-0.0468,0.0563],[-0.0532,0.046],[-0.0548,0.0413],[-0.0548,0.0349],[-0.0524,0.0286],[-0.0437,0.0167],[-0.0325,0.0103],[-0.023,0.0095],[-0.0167,0.0119],[-0.0048,0.0198],[0.0024,0.0333],[0.0024,0.0421],[-0.0032,0.054],[-0.0071,0.0587],[-0.0183,0.0651]],"h":[]},{"o":[[-0.0524,0.1206],[-0.0619,0.1159],[-0.0651,0.1095],[-0.0651,0.1048],[-0.0635,0.1008],[-0.0571,0.0944],[-0.054,0.0929],[-0.0492,0.0929],[-0.0381,0.1024],[-0.0373,0.1095],[-0.0397,0.1143],[-0.0452,0.119]],"h":[]},{"o":[[0.0048,0.123],[0.0,0.1222],[-0.0119,0.1159],[-0.0206,0.1024],[-0.0206,0.0952],[-0.0151,0.0849],[-0.0071,0.077],[0.0016,0.0738],[0.0063,0.0738],[0.0159,0.077],[0.0262,0.0881],[0.0294,0.0984],[0.0278,0.1056],[0.0214,0.1151],[0.0143,0.1198]],"h":[]},{"o":[[0.1722,0.1873],[0.1683,0.181],[0.1675,0.1421],[0.1698,0.1341],[0.1754,0.131],[0.2167,0.131],[0.2214,0.1333],[0.2254,0.1413],[0.2254,0.1786],[0.223,0.1841],[0.219,0.1881],[0.2143,0.1897],[0.1794,0.1897]],"h":[]},{"o":[[0.1008,0.2746],[0.0968,0.2683],[0.096,0.2302],[0.0992,0.223],[0.104,0.219],[0.1087,0.2175],[0.1429,0.2175],[0.1508,0.2198],[0.1556,0.2278],[0.1556,0.269],[0.1524,0.2746],[0.1492,0.2762],[0.1071,0.277]],"h":[]},{"o":[[0.2198,0.2913],[0.2167,0.2873],[0.2151,0.2825],[0.2151,0.2294],[0.219,0.2214],[0.2262,0.2175],[0.2762,0.2175],[0.2833,0.2198],[0.2881,0.2254],[0.2873,0.2881],[0.2841,0.2913],[0.2786,0.2929],[0.2238,0.2929]],"h":[]},{"o":[[-0.104,0.3143],[-0.1127,0.3071],[-0.1183,0.2944],[-0.1183,0.2881],[-0.1135,0.2762],[-0.1024,0.2675],[-0.0968,0.2611],[-0.0984,0.2548],[-0.0984,0.2206],[-0.1048,0.1992],[-0.1151,0.1833],[-0.1833,0.1159],[-0.204,0.0921],[-0.2198,0.0667],[-0.2286,0.0429],[-0.2302,0.031],[-0.2286,0.0087],[-0.219,-0.0143],[-0.2079,-0.0278],[-0.2048,-0.0349],[-0.2016,-0.0381],[-0.1976,-0.0397],[-0.1921,-0.0397],[-0.1897,-0.0373],[-0.1897,-0.0143],[-0.1849,0.0111],[-0.1778,0.0302],[-0.1722,0.0389],[-0.1675,0.05],[-0.1643,0.0532],[-0.1595,0.0619],[-0.1429,0.0825],[-0.1286,0.0976],[-0.0786,0.146],[-0.0706,0.1548],[-0.0619,0.1675],[-0.0532,0.1873],[-0.0492,0.2119],[-0.05,0.2611],[-0.0444,0.2659],[-0.0071,0.2659],[-0.0024,0.2619],[-0.0024,0.2095],[0.0032,0.1841],[0.0095,0.173],[0.0119,0.1659],[0.0254,0.1484],[0.0849,0.0865],[0.1087,0.0556],[0.1135,0.0444],[0.1198,0.0341],[0.127,0.0151],[0.1325,-0.0151],[0.1325,-0.0373],[0.1357,-0.0397],[0.1413,-0.0397],[0.1452,-0.0373],[0.15,-0.0286],[0.1619,-0.0135],[0.1706,0.0071],[0.173,0.0262],[0.1706,0.05],[0.1643,0.0635],[0.1619,0.0722],[0.1444,0.0984],[0.1214,0.1246],[0.0659,0.1825],[0.0563,0.1968],[0.05,0.219],[0.05,0.2524],[0.0484,0.2603],[0.05,0.2651],[0.0603,0.2754],[0.0643,0.2825],[0.0651,0.2952],[0.0619,0.3048],[0.054,0.3127],[0.0476,0.3167],[0.0333,0.3183],[-0.0913,0.3183],[-0.0984,0.3175]],"h":[]},{"o":[[0.2937,0.3984],[0.2897,0.3905],[0.2897,0.3532],[0.2921,0.3468],[0.2976,0.3421],[0.3341,0.3413],[0.3413,0.3421],[0.346,0.3468],[0.3484,0.3571],[0.3484,0.3865],[0.346,0.3968],[0.3413,0.4008],[0.2976,0.4008]],"h":[]},{"o":[[0.1143,0.3976],[0.1127,0.3937],[0.1119,0.3159],[0.1135,0.3103],[0.119,0.3048],[0.1262,0.3016],[0.204,0.3024],[0.2119,0.3071],[0.2135,0.3111],[0.2135,0.3952],[0.2127,0.3984],[0.2103,0.4008],[0.2016,0.404],[0.1246,0.404],[0.1175,0.4008]],"h":[]},{"o":[[0.0524,0.4238],[0.0302,0.427],[0.0143,0.427],[0.004,0.4286],[-0.0254,0.4286],[-0.0698,0.4246],[-0.0841,0.4198],[-0.104,0.4167],[-0.1222,0.4095],[-0.131,0.4079],[-0.1405,0.4024],[-0.1484,0.4008],[-0.1603,0.3937],[-0.1651,0.3929],[-0.173,0.3873],[-0.1841,0.3825],[-0.2032,0.369],[-0.2087,0.3667],[-0.2294,0.3508],[-0.2524,0.3302],[-0.2786,0.3008],[-0.2952,0.2786],[-0.3103,0.2532],[-0.331,0.2087],[-0.331,0.2048],[-0.3381,0.1881],[-0.3389,0.1786],[-0.346,0.1563],[-0.3468,0.1389],[-0.3492,0.127],[-0.3492,0.0746],[-0.3444,0.0373],[-0.3389,0.0222],[-0.3381,0.0143],[-0.3317,0.0008],[-0.3286,-0.0103],[-0.3238,-0.0175],[-0.3198,-0.0278],[-0.2952,-0.0643],[-0.2802,-0.081],[-0.2405,-0.1198],[-0.2159,-0.15],[-0.2,-0.1762],[-0.196,-0.1873],[-0.1905,-0.1968],[-0.1873,-0.2087],[-0.177,-0.2262],[-0.1683,-0.2365],[-0.1524,-0.2484],[-0.1333,-0.2548],[0.0087,-0.2548],[0.0254,-0.2563],[0.0698,-0.2563],[0.0865,-0.2516],[0.1008,-0.2429],[0.1135,-0.2302],[0.1198,-0.2214],[0.1397,-0.1746],[0.1587,-0.1444],[0.1802,-0.119],[0.2222,-0.0778],[0.246,-0.0476],[0.2627,-0.0167],[0.2722,0.0095],[0.273,0.0167],[0.2802,0.0421],[0.2817,0.069],[0.2794,0.0722],[0.273,0.0722],[0.2651,0.0683],[0.2595,0.0675],[0.2476,0.0611],[0.2349,0.0579],[0.2222,0.0516],[0.2183,0.0468],[0.2127,0.031],[0.2095,0.0167],[0.204,0.0063],[0.2016,-0.0024],[0.1849,-0.0302],[0.1603,-0.0603],[0.1198,-0.1016],[0.1048,-0.119],[0.0873,-0.1429],[0.0841,-0.15],[0.0786,-0.1571],[0.0754,-0.1651],[0.0706,-0.1714],[0.0675,-0.1802],[0.0619,-0.1881],[0.054,-0.1952],[0.0452,-0.1992],[0.0294,-0.2],[0.0008,-0.204],[-0.019,-0.204],[-0.0262,-0.2063],[-0.0563,-0.2056],[-0.1056,-0.2],[-0.1151,-0.196],[-0.127,-0.1841],[-0.1286,-0.1786],[-0.1357,-0.1667],[-0.1381,-0.1563],[-0.1437,-0.1468],[-0.146,-0.1373],[-0.1508,-0.1302],[-0.1548,-0.1198],[-0.1595,-0.1143],[-0.1706,-0.0952],[-0.1944,-0.069],[-0.2254,-0.0413],[-0.2444,-0.0206],[-0.2603,0.004],[-0.2611,0.0087],[-0.2683,0.0206],[-0.2714,0.0341],[-0.277,0.0468],[-0.2794,0.0603],[-0.2794,0.0722],[-0.2817,0.0841],[-0.2817,0.1135],[-0.2794,0.1254],[-0.2794,0.1365],[-0.2762,0.1532],[-0.2714,0.1635],[-0.269,0.1762],[-0.2627,0.1881],[-0.2603,0.1976],[-0.2556,0.204],[-0.2516,0.2143],[-0.2468,0.2198],[-0.2444,0.2262],[-0.2357,0.2389],[-0.2143,0.2651],[-0.1897,0.2889],[-0.1683,0.3056],[-0.1627,0.3079],[-0.1548,0.3143],[-0.1222,0.3317],[-0.1135,0.3341],[-0.0992,0.3413],[-0.0921,0.3421],[-0.0738,0.3492],[-0.0619,0.35],[-0.0452,0.3548],[-0.019,0.3579],[0.0286,0.3579],[0.0349,0.3643],[0.0611,0.4016],[0.0698,0.4111],[0.0698,0.4159],[0.0683,0.4183]],"h":[]},{"o":[[0.2246,0.4667],[0.2214,0.4627],[0.2206,0.4238],[0.223,0.4159],[0.2325,0.4111],[0.2675,0.4111],[0.2738,0.4135],[0.2778,0.4175],[0.2786,0.4206],[0.2786,0.4603],[0.277,0.4651],[0.2698,0.469],[0.2302,0.469]],"h":[]}];
+    const cargarThree = () => new Promise((ok, mal) => {
+      if (window.THREE) return ok(window.THREE);
+      const fuentes = ['three.min.js', 'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js'];
+      const probar = (i) => { if (i >= fuentes.length) return mal(new Error('sin three')); const sc = document.createElement('script'); sc.src = fuentes[i]; sc.onload = () => (window.THREE ? ok(window.THREE) : probar(i + 1)); sc.onerror = () => { sc.remove(); probar(i + 1); }; document.head.appendChild(sc); };
+      probar(0);
+    });
+    const hayWebGL = () => { try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) { return false; } };
+    if (!hayWebGL()) return;
+    cargarThree().then((THREE) => new Promise((ok, mal) => { new THREE.TextureLoader().load('logo-tex.jpg', (tex) => ok([THREE, tex]), undefined, mal); })).then(([THREE, tex]) => {
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+      renderer.setClearColor(0x000000, 0);
+      const cv = renderer.domElement; cv.className = 'l3-gl'; stage.appendChild(cv);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20); camera.position.set(0, 0, 3.1);
+      // Entorno para los reflejos del dorado: estudio oscuro con dos luces cálidas y una fría
+      const pm = new THREE.PMREMGenerator(renderer);
+      const env = new THREE.Scene();
+      env.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.03, 0.05, 0.1), side: THREE.BackSide })));
+      const caja = (w, h, x, y, z, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m); };
+      caja(4, 2, -2, 3, 3, new THREE.Color(3.2, 2.6, 1.6)); caja(2, 4, 3.5, 0.5, 2, new THREE.Color(2.4, 1.5, 0.6)); caja(3, 1.2, 0, -3, 2.5, new THREE.Color(0.5, 0.8, 1.6)); caja(2, 3, -3, -1, -3, new THREE.Color(1.2, 1.4, 2.2));
+      scene.environment = pm.fromScene(env, 0.035).texture;
+      // Geometría: el contorno del logo extruido con bisel
+      const shapes = FORMA.map((f) => { const sh = new THREE.Shape(f.o.map(([x, y]) => new THREE.Vector2(x, y))); f.h.forEach((h) => sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))))); return sh; });
+      const PROFUNDIDAD = 0.13, BISEL = 0.034;
+      const geo = new THREE.ExtrudeGeometry(shapes, { depth: PROFUNDIDAD, bevelEnabled: true, bevelThickness: BISEL, bevelSize: 0.009, bevelOffset: 0, bevelSegments: 7, curveSegments: 6 });
+      geo.translate(0, 0, -PROFUNDIDAD / 2);
+      geo.computeVertexNormals();
+      tex.encoding = THREE.sRGBEncoding; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.offset.set(0.5, 0.5);
+      const cara = new THREE.MeshPhysicalMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.04, metalness: 0.05, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.18, envMapIntensity: 0.45 });
+      const canto = new THREE.MeshPhysicalMaterial({ color: 0xF2A10C, metalness: 1, roughness: 0.22, clearcoat: 0.5, clearcoatRoughness: 0.2, emissive: 0xff6a00, emissiveIntensity: 0.04, envMapIntensity: 1.25 });
+      const pieza = new THREE.Mesh(geo, [cara, canto]);
+      const grupo = new THREE.Group(); grupo.add(pieza); scene.add(grupo);
+      // Luces: principal cálida, contraluz fría y la luz del bombillo que se enciende al tocar
+      scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+      const key = new THREE.DirectionalLight(0xfff1d6, 1.6); key.position.set(-1.6, 2, 2.4); scene.add(key);
+      const rim = new THREE.DirectionalLight(0x8fb4ff, 1.2); rim.position.set(2, -0.6, -2.2); scene.add(rim);
+      const bombillo = new THREE.PointLight(0xffb020, 0, 3, 2); bombillo.position.set(-0.05, 0.12, 0.55); scene.add(bombillo);
+      // Anillo que gira con el logo (como en el ejemplo)
+      const aro = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.014, 24, 200), new THREE.MeshPhysicalMaterial({ color: 0xFFF3DC, metalness: 0.2, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0xffb347, emissiveIntensity: 0.05 }));
+      grupo.add(aro);
+      // Esfera de líneas finas de fondo
+      const globo = new THREE.Group(); globo.rotation.x = 0.38; scene.add(globo);
+      const lineaMat = new THREE.LineBasicMaterial({ color: 0xE8D9B8, transparent: true, opacity: 0.11, depthWrite: false });
+      const circulo = (r, y) => { const pts = []; for (let k = 0; k <= 160; k++) { const a = (k / 160) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r)); } return new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), lineaMat); };
+      const RG = 0.86;
+      globo.add(circulo(RG, 0));
+      [0, Math.PI / 2].forEach((a) => { const m = circulo(RG, 0); m.rotation.z = Math.PI / 2; m.rotation.y = a; const g2 = new THREE.Group(); g2.rotation.y = a; m.rotation.y = 0; g2.add(m); globo.add(g2); });
+      // Textura redonda y suave para las partículas
+      const punto = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, tc('rgba(255,255,255,.65)')); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
+      // Brasas que suben alrededor del logo
+      const NB = 220, posB = new Float32Array(NB * 3), colB = new Float32Array(NB * 3), datB = [];
+      const TONOS = [[1, 0.42, 0.08], [1, 0.62, 0.12], [1, 0.82, 0.35], [0.95, 0.25, 0.1], [1, 0.95, 0.85]];
+      const nacer = (k, arriba) => { const a = Math.random() * Math.PI * 2, r = Math.pow(Math.random(), 0.8) * 0.5; datB[k] = { x: Math.cos(a) * r * 0.8, z: Math.sin(a) * r * 0.5, y: arriba ? -0.6 + Math.random() * 1.5 : -0.62 - Math.random() * 0.2, v: 0.08 + Math.random() * 0.22, f: Math.random() * 6.28, c: TONOS[(Math.random() * TONOS.length) | 0], b: 0.5 + Math.random() * 0.5 }; };
+      for (let k = 0; k < NB; k++) nacer(k, true);
+      const geoB = new THREE.BufferGeometry(); geoB.setAttribute('position', new THREE.BufferAttribute(posB, 3)); geoB.setAttribute('color', new THREE.BufferAttribute(colB, 3));
+      const brasas = new THREE.Points(geoB, new THREE.PointsMaterial({ size: 0.13, map: punto, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, sizeAttenuation: true }));
+      scene.add(brasas);
+      // Destellos sobre las caras del logo
+      const dentro = (x, y) => FORMA.some((f) => { const en = (poly) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const [xa, ya] = poly[a], [xb, yb] = poly[b]; if ((ya > y) !== (yb > y) && x < ((xb - xa) * (y - ya)) / (yb - ya) + xa) c = !c; } return c; }; return en(f.o) && !f.h.some(en); });
+      const ND = 90, posD = new Float32Array(ND * 3), colD = new Float32Array(ND * 3), fasD = [];
+      for (let k = 0, n = 0; n < ND && k < 5000; k++) { const x = Math.random() - 0.5, y = Math.random() - 0.5; if (!dentro(x, y)) continue; const z = (n % 2 ? -1 : 1) * (PROFUNDIDAD / 2 + BISEL + 0.003); posD.set([x, y, z], n * 3); fasD.push([Math.random() * 6.28, 1.5 + Math.random() * 3]); n++; }
+      const geoD = new THREE.BufferGeometry(); geoD.setAttribute('position', new THREE.BufferAttribute(posD, 3)); geoD.setAttribute('color', new THREE.BufferAttribute(colD, 3));
+      const destellos = new THREE.Points(geoD, new THREE.PointsMaterial({ size: 0.07, map: punto, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+      pieza.add(destellos);
+      let tPrev = 0, ultLuz = 0, rafaga = 0;
+      const moverParticulas = (t, l) => {
+        const dt = Math.min(0.05, tPrev ? (t - tPrev) / 1000 : 0.016); tPrev = t;
+        if (l > ultLuz + 0.2) rafaga = 1; ultLuz = l; rafaga = Math.max(0, rafaga - dt * 0.7);
+        const vel = 1 + rafaga * 3.5 + l * 0.8, brillo = 0.8 + l * 0.7 + rafaga * 0.8;
+        for (let k = 0; k < NB; k++) {
+          const d = datB[k]; d.y += d.v * vel * dt; d.f += dt * 1.3;
+          if (d.y > 0.95) nacer(k, false);
+          const prog = Math.min(1, Math.max(0, (d.y + 0.62) / 1.57)), fade = Math.sin(prog * Math.PI) * d.b * brillo;
+          posB[k * 3] = d.x + Math.sin(d.f) * 0.03; posB[k * 3 + 1] = d.y; posB[k * 3 + 2] = d.z;
+          colB[k * 3] = d.c[0] * fade; colB[k * 3 + 1] = d.c[1] * fade; colB[k * 3 + 2] = d.c[2] * fade;
+        }
+        geoB.attributes.position.needsUpdate = true; geoB.attributes.color.needsUpdate = true;
+        for (let k = 0; k < fasD.length; k++) { const [f, r] = fasD[k]; const v = Math.pow(Math.max(0, Math.sin(t / 1000 * r + f)), 10) * (0.9 + l); colD.set([v, v * 0.95, v * 0.85], k * 3); }
+        geoD.attributes.color.needsUpdate = true;
+        globo.rotation.y = t / 9000;
+      };
+      const ajustar = () => { const w = Math.round(stage.clientWidth || 260); renderer.setSize(w, w, false); cv.style.width = cv.style.height = '100%'; camera.aspect = 1; camera.updateProjectionMatrix(); };
+      ajustar(); window.addEventListener('resize', ajustar);
+      gl = {
+        pintar: (rxd, ryd, flota, l, atras) => {
+          grupo.rotation.set((rxd * Math.PI) / 180, (ryd * Math.PI) / 180, 0);
+          grupo.position.y = -flota / 160;
+          pieza.scale.set(atras ? -1.12 : 1.12, 1.12, 1.12); // volteo tipo moneda: por detrás el logo se lee igual que por delante
+          cara.emissiveIntensity = 0.04 + l * 0.8; canto.emissiveIntensity = 0.04 + l * 0.5; bombillo.intensity = l * 3.2; aro.material.emissiveIntensity = 0.05 + l * 0.6;
+          moverParticulas(performance.now(), l);
+          renderer.render(scene, camera);
+        },
+      };
+      obj.style.display = 'none'; host.classList.add('es-3d');
+      pintar(0); arrancar();
+    }).catch((e) => console.warn('Logo 3D: se usa la versión por capas', e));
+  })();
+  dash.onData(dibujar);
+  // Modo claro / oscuro
+  const pintarTema = () => { const claro = document.documentElement.dataset.tema === 'claro'; $('tema-btn').title = claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = claro ? '#F3F5FA' : '#0A1120'; };
+  $('tema-btn').addEventListener('click', () => { const nuevo = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; document.documentElement.dataset.tema = nuevo; try { localStorage.setItem('idealab_tema', nuevo); } catch (e) {} pintarTema(); dibujar(); });
+  pintarTema();
+  const ini = (location.hash || '').slice(1);
+  window.idealabIrA = mostrar;
+  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'config'].includes(ini) ? ini : 'inicio');
+})();
