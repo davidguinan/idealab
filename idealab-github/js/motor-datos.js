@@ -26,11 +26,12 @@
   let params = {};
   const HOJAS = { meta_diario: 'meta_diario', paises: 'productos', tasas: 'tasas', config: 'config', gastos: 'gastos', cierres: 'cierres', cambios: 'cambios', numeros: 'numeros', fan_pages: 'fan_pages', tasas_cierre: 'tasas_cierre', cierres_paises: 'cierres_paises', avances: 'avances', metas: 'metas', historial: 'historial' };
 
-  // ---- Productos: Arte (ArteTerapia) y Peque (Creciendo con Jesús). Cada vista muestra «Ambos», «Arte» o «Peque».
-  // Campañas de Peque: llevan PEQ en el nombre (ej. VZLA_PEQ_TEST1_CMP B5). Números y fan pages: columna «Producto»
-  // (Arte, Peque o Ambos). Todos los números nuevos van con B (B1, B2…); los P1, P2… viejos siguen siendo de Peque.
-  // Ventas de Peque: las de las hojas que en la pestaña Productos tienen producto «Peque» / «Creciendo con Jesús».
-  // Gastos: columna J de Gastos = Arte, Peque o Compartido (vacío = Arte). Lo compartido se reparte con el % de Config.
+  // ---- Productos: Arte (ArteTerapia) y Devo (devocional artístico para mujeres, desde dic 2026; antes ese lugar era
+  // Peque · Creciendo con Jesús). Internamente la clave sigue siendo 'peque'; en pantalla se llama «Devo».
+  // Campañas de Devo: llevan DEVO en el nombre (ej. CHILE_DEVO_VD1_CMP B1); las viejas de Peque llevan PEQ.
+  // Números y fan pages: columna «Producto» (Arte, Devo o Ambos; «Peque» viejo cuenta como Devo).
+  // Ventas de Devo: las de las hojas que en la pestaña Productos tienen un producto con «Devo» (o el viejo Peque / niños).
+  // Gastos: columna J de Gastos = Arte, Devo (o Peque) o Compartido (vacío = Arte). Lo compartido se reparte con el % de Config.
   const PRODS = ['todos', 'arte', 'peque'];
   let producto = PRODS.includes(LS.get('idealab_producto')) ? LS.get('idealab_producto') : 'todos';
   let productoCr = LS.get('idealab_producto_cr') === 'peque' ? 'peque' : 'arte';
@@ -38,15 +39,15 @@
   // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto» (Arte, Peque o Ambos)
   const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'contabilidad'];
   const efectivo = () => (vistaProd === 'creativos' ? productoCr : VISTAS_PROD.includes(vistaProd) ? producto : 'todos');
-  const esPeqTxt = (s) => /(^|[^A-Z0-9])PEQ(UE)?([^A-Z]|$)/i.test(String(s || ''));
-  const esPeqProd = (s) => /peq|creciendo|niñ|nin[oa]s|infantil/i.test(String(s || ''));
+  const esPeqTxt = (s) => /(^|[^A-Z0-9])(PEQ(UE)?|DEVO)([^A-Z]|$)/i.test(String(s || ''));
+  const esPeqProd = (s) => /peq|devo|mujer|creciendo|niñ|nin[oa]s|infantil/i.test(String(s || ''));
   const esPeqNum = (cod) => /^P\d+$/i.test(String(cod || '').trim());
   // Producto elegido a mano (columna «Producto» de Numeros y de Fan_pages): Arte, Peque o Ambos (Peque/Arte)
-  const leerProd = (s) => { const t = String(s || '').trim().toLowerCase(); if (!t) return ''; if (/ambos|\/|juntos|los dos/.test(t)) return 'ambos'; if (/^pe|creciendo|niñ|infantil/.test(t)) return 'peque'; if (/^ar/.test(t)) return 'arte'; return ''; };
+  const leerProd = (s) => { const t = String(s || '').trim().toLowerCase(); if (!t) return ''; if (/ambos|\/|juntos|los dos/.test(t)) return 'ambos'; if (/^pe|^devo|mujer|creciendo|niñ|infantil/.test(t)) return 'peque'; if (/^ar/.test(t)) return 'arte'; return ''; };
   const prodNum = (n) => leerProd(n && n.producto) || (esPeqNum(n && n.codigo) ? 'peque' : 'arte');
   const vaEn = (prod, p) => p === 'todos' || prod === 'ambos' || prod === p;
-  const NOMBRE_PROD = { arte: 'Arte', peque: 'Peque', ambos: 'Ambos (Peque/Arte)' };
-  const prodGasto = (g) => { const p = String(g.producto || '').trim().toLowerCase(); return p.startsWith('pe') ? 'peque' : p.startsWith('co') ? 'compartido' : 'arte'; };
+  const NOMBRE_PROD = { arte: 'Arte', peque: 'Devo', ambos: 'Ambos (Devo/Arte)' };
+  const prodGasto = (g) => { const p = String(g.producto || '').trim().toLowerCase(); return p.startsWith('pe') || p.startsWith('devo') ? 'peque' : p.startsWith('co') ? 'compartido' : 'arte'; };
   const crudo = {};
   // Cuenta publicitaria PEQUE: todo lo que venga de ella cuenta como producto Peque (aunque la campaña no diga PEQ)
   const CUENTA_PEQUE = '985534177360479';
@@ -71,7 +72,7 @@
   };
   const filtrarFuente = (id, data, p) => {
     if (!Array.isArray(data)) return data;
-    if (p === 'todos') return id === 'gastos' ? data.map((g) => { const pg = prodGasto(g); return pg === 'arte' ? g : { ...g, concepto: g.concepto + (pg === 'peque' ? ' · Peque' : ' · Compartido') }; }) : data;
+    if (p === 'todos') return id === 'gastos' ? data.map((g) => { const pg = prodGasto(g); return pg === 'arte' ? g : { ...g, concepto: g.concepto + (pg === 'peque' ? ' · Devo' : ' · Compartido') }; }) : data;
     const quiere = (esPeq) => (p === 'peque' ? esPeq : !esPeq);
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     switch (id) {
@@ -254,8 +255,8 @@
       b.hidden = vistaProd === 'creativos' && p === 'todos';
       if (p === 'todos') b.lastChild.textContent = vistaProd === 'contabilidad' ? 'Juntos' : 'Ambos';
     });
-    const np = document.getElementById('n-prod'); if (np && vistaProd === 'numeros' && !np.dataset.editando && ef !== 'todos') np.value = ef === 'peque' ? 'Peque' : 'Arte';
-    const gp = document.getElementById('g-producto'); if (gp && vistaProd === 'contabilidad') gp.value = { arte: 'Arte', peque: 'Peque' }[ef] || '';
+    const np = document.getElementById('n-prod'); if (np && vistaProd === 'numeros' && !np.dataset.editando && ef !== 'todos') np.value = ef === 'peque' ? 'Devo' : 'Arte';
+    const gp = document.getElementById('g-producto'); if (gp && vistaProd === 'contabilidad') gp.value = { arte: 'Arte', peque: 'Devo' }[ef] || '';
     const bar = document.getElementById('prod-tabs'); if (bar) bar.hidden = !(VISTAS_PROD.includes(vistaProd) || vistaProd === 'creativos');
   };
   const cambiarCreativos = async () => {
