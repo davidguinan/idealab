@@ -826,3 +826,51 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .mp:fullscreen .mp-marco, .mp.mp-grande .mp-marco { aspect-ratio: auto; height: 100%; }
 @media (max-width: 860px) { .mp { grid-template-columns: 1fr; } .mp-marco { aspect-ratio: 1.6 / 1; } .mp-pista { display: none; } }
 @media (prefers-reduced-motion: reduce) { .mp-bar i { transition: none; } }
+
+/* ===== Menú lateral contraído: solo íconos palpitando; se abre al pasar el puntero y se cierra al quitarlo ===== */
+@media (min-width: 861px) {
+  .ag { grid-template-columns: 76px minmax(0, 1fr); }
+  .ag-side { width: 76px; padding-left: 14px; padding-right: 14px; overflow-x: hidden; z-index: 60; background: var(--ag-bg); transition: width .22s var(--cds-ease-out), box-shadow .22s; }
+  .ag-side:hover, .ag-side:has(:focus-visible) { width: 236px; box-shadow: 14px 0 40px rgba(0,0,0,.45), 1px 0 0 rgba(var(--ag-acc-rgb),.25); }
+  [data-tema="claro"] .ag-side:hover, [data-tema="claro"] .ag-side:has(:focus-visible) { box-shadow: 14px 0 34px rgba(15,23,42,.18); }
+
+  /* Marca: solo el logo cuando está cerrado */
+  .ag-brand { min-width: 208px; gap: 12px; }
+  .ag-brand img { width: 46px; height: 46px; transition: width .22s, height .22s, transform .25s; }
+  .ag-brand > div, .ag-brand .tema-btn, .ag-navt, .ag-session { opacity: 0; pointer-events: none; transition: opacity .15s; white-space: nowrap; }
+  .ag-side:hover .ag-brand > div, .ag-side:hover .ag-brand .tema-btn, .ag-side:hover .ag-navt, .ag-side:hover .ag-session,
+  .ag-side:has(:focus-visible) .ag-brand > div, .ag-side:has(:focus-visible) .ag-brand .tema-btn, .ag-side:has(:focus-visible) .ag-navt, .ag-side:has(:focus-visible) .ag-session { opacity: 1; pointer-events: auto; transition-delay: .08s; }
+  .ag-session { min-width: 208px; }
+
+  /* Botones: el ícono queda fijo en su sitio y el texto aparece al abrir */
+  .ag-nav button { box-sizing: border-box; position: relative; width: 208px; padding-left: 15px; padding-right: 12px; gap: 14px; white-space: nowrap; color: transparent; transition: color .15s, background .2s, border-color .2s, box-shadow .2s; }
+  .ag-side:hover .ag-nav button, .ag-side:has(:focus-visible) .ag-nav button { color: var(--ag-fg); transition-delay: .06s; }
+  .ag-side:not(:hover):not(:has(:focus-visible)) .ag-nav button:not([aria-current="page"]) { border-color: transparent; background: none; }
+  .ag-side:not(:hover):not(:has(:focus-visible)) .ag-nav button { width: 48px; }
+
+  /* Latido de cada ícono, como los puntos del mapa: núcleo que brilla + onda verde que se expande */
+  .ag-nav svg { position: relative; z-index: 1; animation: menuBrillo 2.6s ease-in-out infinite; }
+  .ag-nav button::before { content: ''; position: absolute; left: 23px; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 1.5px solid rgba(var(--ag-acc-rgb),.75); background: radial-gradient(circle, rgba(var(--ag-acc-rgb),.28), transparent 70%); opacity: 0; pointer-events: none; animation: menuOnda 2.6s ease-out infinite; }
+  .ag-nav button:nth-child(2) svg, .ag-nav button:nth-child(2)::before { animation-delay: .25s; }
+  .ag-nav button:nth-child(3) svg, .ag-nav button:nth-child(3)::before { animation-delay: .5s; }
+  .ag-nav button:nth-child(4) svg, .ag-nav button:nth-child(4)::before { animation-delay: .75s; }
+  .ag-nav button:nth-child(5) svg, .ag-nav button:nth-child(5)::before { animation-delay: 1s; }
+  .ag-nav button:nth-child(6) svg, .ag-nav button:nth-child(6)::before { animation-delay: 1.25s; }
+  .ag-nav button:nth-child(7) svg, .ag-nav button:nth-child(7)::before { animation-delay: 1.5s; }
+  .ag-nav button:nth-child(8) svg, .ag-nav button:nth-child(8)::before { animation-delay: 1.75s; }
+  .ag-nav button:nth-child(9) svg, .ag-nav button:nth-child(9)::before { animation-delay: 2s; }
+  .ag-nav button:nth-child(10) svg, .ag-nav button:nth-child(10)::before { animation-delay: 2.25s; }
+  .ag-nav button:nth-child(11) svg, .ag-nav button:nth-child(11)::before { animation-delay: 2.5s; }
+
+  /* Pestaña abierta: brilla fuerte y respira */
+  .ag-nav button[aria-current="page"] { border-color: rgba(var(--ag-acc-rgb),.8); background: rgba(var(--ag-acc-rgb),.14); animation: menuActiva 2.2s ease-in-out infinite; }
+  .ag-nav button[aria-current="page"] svg { stroke: #EFFFF8; animation: menuNucleo 2.2s ease-in-out infinite; }
+  [data-tema="claro"] .ag-nav button[aria-current="page"] svg { stroke: var(--ag-acc); }
+  .ag-nav button[aria-current="page"]::before { animation-duration: 2.2s; animation-delay: 0s; border-color: rgba(var(--ag-acc-rgb),.95); }
+}
+@keyframes menuBrillo { 0%, 100% { filter: drop-shadow(0 0 1px rgba(var(--ag-acc-rgb),.35)); } 50% { filter: drop-shadow(0 0 6px rgba(var(--ag-acc-rgb),.95)); } }
+@keyframes menuOnda { 0% { transform: scale(.5); opacity: .85; } 70% { opacity: 0; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes menuActiva { 0%, 100% { box-shadow: 0 0 10px rgba(var(--ag-acc-rgb),.35), 0 0 16px rgba(var(--ag-acc-rgb),.15) inset; } 50% { box-shadow: 0 0 24px rgba(var(--ag-acc-rgb),.7), 0 0 22px rgba(var(--ag-acc-rgb),.3) inset; } }
+@keyframes menuNucleo { 0%, 100% { filter: drop-shadow(0 0 3px rgba(var(--ag-acc-rgb),.9)); } 50% { filter: drop-shadow(0 0 9px rgba(var(--ag-acc-rgb),1)) drop-shadow(0 0 2px #fff); } }
+@media (min-width: 861px) { .ony-abierto .ag-nav button[aria-current="page"]:not(#nav-ony) { animation: none; box-shadow: none; border-color: transparent; background: none; } .ony-abierto .ag-nav button[aria-current="page"]:not(#nav-ony) svg { animation: menuBrillo 2.6s ease-in-out infinite; stroke: var(--ag-acc); } }
+@media (prefers-reduced-motion: reduce) { .ag-nav svg, .ag-nav button::before, .ag-nav button[aria-current="page"] { animation: none !important; } }
