@@ -738,7 +738,10 @@
         const S1 = socios[0] ? socios[0].valor : 50, S2 = socios[1] ? socios[1].valor : 50;
         const prefijos = paises.map((p) => [p.prefijo.toLowerCase(), p.pais]).sort((x, y) => y[0].length - x[0].length);
         const paisDe = (c) => (prefijos.find(([p]) => c.toLowerCase().startsWith(p)) || [null, 'Otro'])[1];
-        const fechas = meta_dias.map((r) => r.fecha).sort();
+        // Los periodos (y «en curso») salen siempre de las fechas de TODOS los productos, para que Arte, Devo e Hilo
+        // muestren exactamente el mismo periodo que «Global» aunque un producto apenas empiece a pautar.
+        const fechasGlobal = (() => { const P = window.idealabProducto; if (!P || P.efectivo() === 'todos') return []; const g = (id, k) => (P.crudo(id) || []).map((r) => r[k]).filter(Boolean); return [...g('meta_diario', 'fecha'), ...g('meta_vivo', 'fecha'), ...g('meta_hoy', 'rango_desde')]; })();
+        const fechas = [...meta_dias.map((r) => r.fecha), ...fechasGlobal].sort();
         if (!fechas.length) return [];
         const datosDesde = fechas[0], hoy = fechas[fechas.length - 1];
         const tot = [], pai = [];
