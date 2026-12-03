@@ -98,6 +98,7 @@
       ancho = r.width; alto = r.height;
       cv.width = Math.round(ancho * dpr); cv.height = Math.round(alto * dpr);
       base = ancho / VISTA0[2];
+      pista.classList.toggle('angosto', ancho < 640);
       if (z === 1) vy = VISTA0[1] + (VISTA0[3] - alto / base) / 2;
       limitar();
       return true;
