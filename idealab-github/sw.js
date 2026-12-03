@@ -1,5 +1,5 @@
 // IdeaLab app: guarda la interfaz para abrir rápido; los datos siempre se piden en vivo.
-const CACHE = 'idealab-v78';
+const CACHE = 'idealab-v79';
 const ARCHIVOS = ['./', './index.html', './map.js', './d3.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './jspdf.umd.min.js', './logo-3d.png', './three.min.js', './logo-tex.jpg', './css/app.css', './js/motor-datos.js', './js/calculos.js', './js/mapa-puntos.js', './js/vistas.js', './js/ony.js', './js/ony-3d.js', './js/ony-vida.js', './js/palabra-dia.js', './js/productos.js', './js/notas.js', './js/boda.js', './js/revision-datos.js', './js/detalle-avisos.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });
