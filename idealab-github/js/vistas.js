@@ -59,8 +59,9 @@
   $('actualizar2').addEventListener('click', () => { const t = $('ag-actualizado'); if (t) t.textContent = 'Actualizando…'; if (window.idealabRol === 'creativos') dash.refresh('creativos'); else FUENTES.forEach((id) => dash.refresh(id)); });
 
   // ---------- Navegación ----------
-  let vista = 'inicio';
+  let vista = 'resumen';
   const mostrar = (v) => {
+    if (v === 'inicio') v = 'resumen'; // la vista Inicio se quitó
     if (window.idealabRol === 'creativos' && v !== 'notas' && v !== 'producto') v = 'creativos';
     const cambia = vista !== v;
     vista = v; window.idealabVista = () => vista;
@@ -209,26 +210,8 @@
       }).on('mouseleave', ocultarTip);
   };
 
-  // ---------- Mapa ----------
-  const M = window.MAPA_MUNDO;
-  const mapa = $('mapa');
-  const formas = {}, golpes = {}, etiquetas = {};
-  const ETIQ = { Chile: [-16, 4], Argentina: [10, 0], Colombia: [-14, 6], Venezuela: [8, -6], México: [0, 0] };
-  if (M) {
-    mapa.setAttribute('viewBox', M.crop.join(' '));
-    M.paths.forEach((p) => { const el = document.createElementNS(SVGNS, 'path'); el.setAttribute('d', p.d); el.setAttribute('class', 'tierra'); mapa.appendChild(el); if (p.n) formas[p.n] = (formas[p.n] || []).concat(el); });
-    M.paths.filter((p) => p.n).forEach((p) => {
-      const h = document.createElementNS(SVGNS, 'path'); h.setAttribute('d', p.d); h.setAttribute('class', 'hit'); h.dataset.pais = p.n; h.style.display = 'none';
-      golpes[p.n] = (golpes[p.n] || []).concat(h);
-      if (etiquetas[p.n]) return;
-      const o = ETIQ[p.n] || [0, 0];
-      const t = document.createElementNS(SVGNS, 'text'); t.setAttribute('x', p.c[0] + o[0]); t.setAttribute('y', p.c[1] + o[1]); t.setAttribute('text-anchor', 'middle'); t.textContent = p.n; t.style.display = 'none';
-      etiquetas[p.n] = t;
-    });
-    Object.values(golpes).flat().forEach((h) => mapa.appendChild(h));
-    Object.values(etiquetas).forEach((t) => mapa.appendChild(t));
-  }
-  mapa.addEventListener('click', (e) => { const h = e.target.closest('[data-pais]'); if (h) { paisSel = paisSel === h.dataset.pais ? null : h.dataset.pais; dibujar(); } });
+  // ---------- Mapa (puntos, estilo Vexxa) ----------
+  const mapa = window.MapaPuntos && window.MAPA_MUNDO ? window.MapaPuntos.crear($('mapa'), { alElegir: (n) => { paisSel = n; dibujar(); } }) : null;
   $('paises-chips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { paisSel = b.dataset.pais || null; dibujar(); } });
 
   // ---------- Dibujo ----------
@@ -329,13 +312,7 @@
     } else { const s = document.createElement('span'); s.className = 'dash-skeleton'; s.textContent = '—'; lec.append(s); }
 
     // Mapa
-    Object.keys(golpes).forEach((n) => {
-      const f = filas.find((x) => x.clave === 'pais|' + n);
-      const activo = ORDEN.includes(n);
-      const color = !f || (f.gasto === 0 && f.ventas_total_cop === 0) ? tc('#3A4A7A') : f.ganancia > 0 ? '#34D399' : '#FB7185';
-      golpes[n].forEach((h) => { h.style.display = activo ? '' : 'none'; h.setAttribute('fill', color); h.setAttribute('fill-opacity', paisSel && paisSel !== n ? '.35' : '.9'); });
-      if (etiquetas[n]) etiquetas[n].style.display = activo ? '' : 'none';
-    });
+    if (mapa) mapa.actualizar(okR ? filas.filter((f) => f.nivel === 'pais' && ORDEN.includes(f.pais)) : [], paisSel);
 
     // Tabla países
     const pf = filas.filter((f) => f.nivel === 'pais').sort((a, c) => ORDEN.indexOf(a.pais) - ORDEN.indexOf(c.pais));
@@ -2896,7 +2873,7 @@
     });
     const soltar = () => { if (!arr) return; if (movio < 6) { luz = Math.min(1, luz + 0.5); vy += 4; if (!quieto) chispas(); } arr = null; t0 = performance.now(); };
     stage.addEventListener('pointerup', soltar); stage.addEventListener('pointercancel', soltar);
-    const brand = document.querySelector('.ag-brand img'); if (brand) brand.addEventListener('click', () => { const b = document.querySelector('nav [data-v="inicio"]'); if (b) b.click(); });
+    const brand = document.querySelector('.ag-brand img'); if (brand) brand.addEventListener('click', () => { const b = document.querySelector('nav [data-v="resumen"]'); if (b) b.click(); });
     pintar(0);
     dash.onData(() => { if (host.offsetParent !== null) arrancar(); });
     new MutationObserver(() => { if (host.offsetParent !== null) arrancar(); }).observe($('inicio'), { attributes: true, attributeFilter: ['hidden'] });
@@ -3009,5 +2986,5 @@
   pintarTema();
   const ini = (location.hash || '').slice(1);
   window.idealabIrA = mostrar;
-  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'config'].includes(ini) ? ini : 'inicio');
+  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'config'].includes(ini) ? ini : 'resumen');
 })();

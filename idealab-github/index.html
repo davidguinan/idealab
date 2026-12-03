@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>IdeaLab · Rentabilidad Meta Ads</title>
-<meta name="theme-color" content="#0A1120">
+<meta name="theme-color" content="#0A0F17">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -13,7 +13,7 @@
 <script src="d3.min.js"></script>
 <style>
 :root { --font-anthropic-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --font-anthropic-serif: "Source Serif 4", Georgia, serif; --cds-dur-slow: .35s; --cds-ease-out: cubic-bezier(.2,.8,.2,1); color-scheme: dark; }
-html, body { margin: 0; background: #0A1120; min-height: 100%; }
+html, body { margin: 0; background: #0A0F17; min-height: 100%; }
 #dash-root { min-height: 100vh; }
 .dash-skeleton { color: transparent !important; background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.12), rgba(255,255,255,.05)); background-size: 200% 100%; animation: sk 1.4s infinite; border-radius: 6px; min-width: 3ch; display: inline-block; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
@@ -22,13 +22,13 @@ body.cargando[data-copia]::after { content: "Actualizando… · viendo " attr(da
 body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opacity: .55; transition: opacity .3s; }
 #ag-login { position: fixed; inset: 0; background: rgba(5,9,18,.92); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; font-family: Inter, sans-serif; color: #E8EDF7; }
 #ag-login[hidden] { display: none; }
-#ag-login .box { width: min(420px, 100%); background: #101A2D; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 24px; display: grid; gap: 12px; }
+#ag-login .box { width: min(420px, 100%); background: #151B26; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 24px; display: grid; gap: 12px; }
 #ag-login label span { font-size: 11px; }
 #ag-login img { width: 64px; filter: drop-shadow(0 0 12px rgba(245,184,0,.35)); }
 #ag-login h1 { margin: 0; font: 400 24px "Source Serif 4", serif; }
 #ag-login label { display: grid; gap: 4px; font-size: 12px; color: #8D9AB3; }
-#ag-login input { background: #0D1627; color: #E8EDF7; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 10px; font: inherit; font-size: 14px; }
-#ag-login button { background: #F5B800; color: #1A1300; border: 0; border-radius: 10px; padding: 11px; font-weight: 600; font-size: 14px; cursor: pointer; }
+#ag-login input { background: #10151F; color: #E8EDF7; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 10px; font: inherit; font-size: 14px; }
+#ag-login button { background: #00E5A0; color: #02281C; border: 0; border-radius: 10px; padding: 11px; font-weight: 600; font-size: 14px; cursor: pointer; }
 #lg-msg { min-height: 1em; font-size: 13px; color: #FB7185; margin: 0; }
 </style>
 </head>
@@ -68,7 +68,6 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
     </div>
     <div class="ag-navt">Vistas</div>
     <nav class="ag-nav" aria-label="Áreas" id="nav">
-      <button type="button" data-v="inicio"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Inicio</button>
       <button type="button" data-v="resumen"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Resumen</button>
       <button type="button" data-v="campanas"><svg viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h3l6 5V5L7 10H4a1 1 0 0 0-1 1zM17 8a5 5 0 0 1 0 8"/></svg>Campañas</button>
       <button type="button" data-v="graficas"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Gráficas</button>
@@ -116,7 +115,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
     </div>
 
     <!-- INICIO -->
-    <section class="ag-vista" id="inicio" data-vista="inicio">
+    <section class="ag-vista" id="inicio" data-retirada="inicio" hidden>
       <div class="ini-hero">
         <div class="logo3d" id="logo3d" role="img" aria-label="Logo de IdeaLab en 3D. Arrástralo para girarlo y tócalo para encender la luz.">
           <div class="l3-stage" id="l3-stage">
@@ -167,8 +166,8 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       </div>
       <div class="ag-card" style="margin-top:14px">
         <h2>Por país</h2>
-        <p class="ag-note">Toca un país para filtrar el resumen y las campañas.</p>
-        <div class="ag-mapbox"><svg class="ag-map" id="mapa" role="img" aria-label="Mapa de países" data-source="resumen"></svg></div>
+        <p class="ag-note">Toca un país en el mapa o en la lista para filtrar el resumen y las campañas.</p>
+        <div id="mapa" data-source="resumen"></div>
       </div>
       <div class="ag-card" style="margin-top:14px">
         <h2>Resultado por país</h2>
@@ -602,6 +601,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
 </div>
 <script src="map.js"></script>
 <script src="js/calculos.js"></script>
+<script src="js/mapa-puntos.js"></script>
 <script src="js/vistas.js"></script>
 
 
