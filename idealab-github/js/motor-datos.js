@@ -42,11 +42,15 @@
   // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto»
   const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'contabilidad'];
   const efectivo = () => (vistaProd === 'creativos' ? productoCr : VISTAS_PROD.includes(vistaProd) ? producto : 'todos');
-  const esPeqTxt = (s) => /(^|[^A-Z0-9])(PEQ(UE)?|DEVO)([^A-Z]|$)/i.test(String(s || ''));
+  // Devo = solo lo que dice DEVO. Lo viejo de Peque (PEQ/PEQUE, la cuenta PEQUE, «Devocional niños») ya no es Devo:
+  // queda como 'viejo', que solo suma en «Global» (no aparece en las pestañas Arte, Devo ni Hilo).
+  const esPeqTxt = (s) => /(^|[^A-Z0-9])DEVO([^A-Z]|$)/i.test(String(s || ''));
+  const esPeqViejoTxt = (s) => /(^|[^A-Z0-9])PEQ(UE)?([^A-Z]|$)/i.test(String(s || ''));
+  const esNinosProd = (s) => /peq|creciendo|niñ|nin[oa]s|infantil/i.test(String(s || ''));
   const esHiloTxt = (s) => /(^|[^A-Z0-9])HILO([^A-Z]|$)/i.test(String(s || ''));
   const esPeqProd = (s) => /peq|devo|mujer|creciendo|niñ|nin[oa]s|infantil/i.test(String(s || ''));
   const esHiloProd = (s) => /hilo/i.test(String(s || ''));
-  const prodDeProd = (s) => (esHiloProd(s) ? 'hilo' : esPeqProd(s) ? 'peque' : 'arte');
+  const prodDeProd = (s) => (esHiloProd(s) ? 'hilo' : esNinosProd(s) ? 'viejo' : /devo|mujer/i.test(String(s || '')) ? 'peque' : 'arte');
   const esPeqNum = (cod) => /^P\d+$/i.test(String(cod || '').trim());
   // Producto elegido a mano (columna «Producto» de Numeros y de Fan_pages): Arte, Devo, Hilo o Ambos (= todos los productos)
   const leerProd = (s) => { const t = String(s || '').trim().toLowerCase(); if (!t) return ''; if (/ambos|todos|\/|juntos|los dos|global/.test(t)) return 'ambos'; if (/^hilo/.test(t)) return 'hilo'; if (/^pe|^devo|mujer|creciendo|niñ|infantil/.test(t)) return 'peque'; if (/^ar/.test(t)) return 'arte'; return ''; };
@@ -58,16 +62,17 @@
   // «Compartido» (viejo) = Arte y Devo con el % de Config. Vacío = Arte.
   const repartoGasto = (g) => {
     const t = String(g.producto || '').trim().toLowerCase();
-    if (t.startsWith('co')) { const k = pctCompartidoPeque(); return { arte: 100 - k, peque: k }; }
+    if (t.startsWith('co')) { const k = pctCompartidoPeque(); return { arte: 100 - k, viejo: k }; } // «Compartido» viejo = Arte y Peque
     const l = [];
     if (/arte|^ar/.test(t)) l.push('arte');
-    if (/devo|pe(q|que)|mujer/.test(t)) l.push('peque');
+    if (/devo|mujer/.test(t)) l.push('peque');
+    else if (/pe(q|que)/.test(t)) l.push('viejo');
     if (/hilo/.test(t)) l.push('hilo');
     if (/todos|global/.test(t)) l.splice(0, l.length, 'arte', 'peque', 'hilo');
     if (!l.length) l.push('arte');
     const o = {}; l.forEach((x) => { o[x] = 100 / l.length; }); return o;
   };
-  const nombreReparto = (g) => Object.keys(repartoGasto(g)).map((x) => NOM[x]).join(' + ');
+  const nombreReparto = (g) => Object.keys(repartoGasto(g)).map((x) => NOM[x] || 'Peque (anterior)').join(' + ');
   const crudo = {};
   // Cuenta publicitaria PEQUE: lo que venga de ella sin HILO en el nombre cuenta como Devo
   const CUENTA_PEQUE = '985534177360479';
@@ -77,7 +82,7 @@
     const c = ((crudo.meta_campanas && crudo.meta_campanas.data) || []).find((x) => x.campana_id === r.campana_id);
     return !!(c && String(c.cuenta_id || '') === CUENTA_PEQUE);
   };
-  const prodCamp = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esCtaPeq(r) || esPeqTxt(txt) ? 'peque' : 'arte');
+  const prodCamp = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esPeqTxt(txt) ? 'peque' : esCtaPeq(r) || esPeqViejoTxt(txt) ? 'viejo' : 'arte');
   const pctCompartidoPeque = () => {
     const C = crudo.config ? crudo.config.data : [];
     const f = (C || []).find((c) => c.tipo === 'porcentaje' && /compartid/i.test(c.parametro));
@@ -85,7 +90,7 @@
     return Math.min(100, Math.max(0, v));
   };
   const paginasDe = () => {
-    const S = { arte: new Set(), peque: new Set(), hilo: new Set() };
+    const S = { arte: new Set(), peque: new Set(), hilo: new Set(), viejo: new Set() };
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     ((crudo.meta_creativos && crudo.meta_creativos.data) || []).forEach((a) => { if (!a.page_id) return; S[prodCamp(a, a.campana || camp[a.campana_id])].add(a.page_id); });
     ((crudo.numeros && crudo.numeros.data) || []).forEach((n) => { if (!n.fan_page) return; const pr = prodNum(n), k = String(n.fan_page).trim().toLowerCase(); PRODS_CR.forEach((x) => { if (vaEn(pr, x)) S[x].add(k); }); });
