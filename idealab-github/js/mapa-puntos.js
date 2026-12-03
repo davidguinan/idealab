@@ -257,13 +257,19 @@
       cPaises.lastChild.textContent = numF.format(conVentas.length);
       cPrin.lastChild.textContent = conVentas.length ? conVentas[0] + ' · ' + numF.format(Math.round((datos[conVentas[0]].cop / totF) * 100)) + '%' : '—';
       vacio.hidden = conVentas.length > 0;
+      // Lista: utilidad (ganancia) de cada país en pesos colombianos, de mayor a menor
       rank.replaceChildren();
-      orden.forEach((n) => {
-        const d = datos[n], pct = totF ? (d.cop / totF) * 100 : 0;
-        const b = el('button', 'mp-fila'); b.type = 'button'; b.dataset.pais = n;
+      const porUtil = orden.slice().sort((a, b) => datos[b].ganancia - datos[a].ganancia);
+      const totU = porUtil.reduce((a, n) => a + Math.max(0, datos[n].ganancia), 0);
+      const maxU = porUtil.reduce((a, n) => Math.max(a, Math.abs(datos[n].ganancia)), 0);
+      if (porUtil.length) rank.append(el('p', 'mp-rt', 'Utilidad por país (COP)'));
+      porUtil.forEach((n) => {
+        const d = datos[n], g = d.ganancia, neg = g < 0;
+        const b = el('button', 'mp-fila' + (neg ? ' mp-perd' : '')); b.type = 'button'; b.dataset.pais = n;
+        b.title = 'Utilidad: ' + copF.format(g) + ' · Facturación: ' + copF.format(d.cop);
         const top = el('div', 'mp-ft');
-        top.append(el('span', 'mp-cod', COD[n] || n.slice(0, 2).toUpperCase()), el('span', 'mp-nom', n), el('b', '', copF.format(d.cop)), el('em', '', numF.format(Math.round(pct)) + '%'));
-        const barra = el('div', 'mp-bar'); const lleno = el('i'); lleno.style.width = (maxF ? (d.cop / maxF) * 100 : 0).toFixed(1) + '%'; barra.append(lleno);
+        top.append(el('span', 'mp-cod', COD[n] || n.slice(0, 2).toUpperCase()), el('span', 'mp-nom', n), el('b', neg ? 'ag-neg' : '', copF.format(g)), el('em', '', !neg && totU ? numF.format(Math.round((g / totU) * 100)) + '%' : '—'));
+        const barra = el('div', 'mp-bar'); const lleno = el('i'); lleno.style.width = (maxU ? (Math.abs(g) / maxU) * 100 : 0).toFixed(1) + '%'; barra.append(lleno);
         b.append(top, barra); rank.append(b);
       });
       if (!orden.length) rank.append(el('p', 'mp-nada', 'Ningún país con ventas o pauta en este periodo.'));
