@@ -382,7 +382,7 @@
     const el = document.getElementById('aviso-datos'); if (!el) return;
     const msgs = [];
     if (j && j.incompleto && j.incompleto.length) msgs.push('Meta no respondió para ' + j.incompleto.join(', ') + ': la pauta de esa cuenta no está sumada. Toca «Actualizar datos» en un momento.');
-    (j && j.avisos || []).filter((a) => !/sin permiso/i.test(a) && !(j.incompleto || []).some((c) => a.indexOf(c) === 0)).forEach((a) => msgs.push(a));
+    (j && j.avisos || []).filter((a) => !/sin permiso|\(#200\)|NOT grant/i.test(a) && !(j.incompleto || []).some((c) => a.indexOf(c) === 0)).forEach((a) => msgs.push(a));
     // Días cerrados que faltan en Meta_diario (sin ellos, el día a día y los creativos salen en cero)
     try {
       const fechas = new Set(((j && j.hojas && j.hojas.meta_diario) || []).slice(1).map((r) => String(r[0] || '').slice(0, 10)).filter(Boolean));

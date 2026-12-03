@@ -1,6 +1,6 @@
 /* Lectura de datos y cálculos */
 (function () {
-  const CUENTAS = [['833750669763474', 'ARTE'], ['2453307908465571', 'VENEZUELA'], ['985534177360479', 'PEQUE'], ['2675892466135634', 'testeo1'], ['998190215723784', 'Europa (EUR)']];
+  const CUENTAS = [['833750669763474', 'ARTE'], ['2453307908465571', 'VENEZUELA'], ['985534177360479', 'PEQUE']];
   const ESTADOS_TODOS = ['ACTIVE', 'PAUSED', 'DELETED', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'WITH_ISSUES', 'DISAPPROVED', 'IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED', 'PENDING_BILLING_INFO'];
   const comoObjeto = (a) => {
     let x = typeof a === 'string' ? JSON.parse(a) : a;

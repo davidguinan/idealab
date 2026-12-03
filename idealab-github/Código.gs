@@ -23,8 +23,8 @@ const CUENTAS = [
   ['833750669763474', 'Vzla'],
   ['2453307908465571', 'VENEZUELA'],
   ['985534177360479', 'COLOMBIA'],
-  ['2675892466135634', 'testeo1'],
-  ['998190215723784', 'Europa (EUR)'],
+  // testeo1 (2675892466135634) y Europa (EUR) (998190215723784) no se consultan: el usuario del sistema
+  // no tiene permiso sobre ellas en Meta (error #200). Para volver a usarlas, asígnalas en Business y agrégalas aquí.
 ];
 
 // ---------------------------------------------------------------- Entrada
