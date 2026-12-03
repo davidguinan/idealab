@@ -2104,13 +2104,22 @@
     const sel = $('liq-periodo');
     if (L.status !== 'ok') { sel.replaceChildren(); return; }
     const tots = L.data.filter((r) => r.nivel === 'total');
+    const enProd = !!(window.idealabProducto && window.idealabProducto.efectivo() !== 'todos');
+    // El periodo solo se elige en «Global»; Arte, Devo e Hilo usan ese mismo periodo
+    sel.disabled = enProd; sel.title = enProd ? 'El periodo se elige en «Global»' : '';
     const hoyQ = HOY.slice(0, 7) + (Number(HOY.slice(8)) <= 15 ? '-Q1' : '-Q2');
-    if (!periodoSel || !tots.find((t) => t.periodo === periodoSel)) periodoSel = tots.find((t) => t.periodo === hoyQ) ? hoyQ : (tots[tots.length - 1] || {}).periodo;
+    if (!periodoSel || (!enProd && !tots.find((t) => t.periodo === periodoSel))) periodoSel = tots.find((t) => t.periodo === hoyQ) ? hoyQ : (tots[tots.length - 1] || {}).periodo;
     const etq = (t) => (t.tipo === 'Mes' ? 'Mes de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1]) + (t.completo ? '' : ' (en curso)');
     const opts = [...tots].reverse();
     if (sel.options.length !== opts.length || sel.dataset.v !== opts.map((o) => o.periodo + o.completo).join()) { sel.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sel.dataset.v = opts.map((o) => o.periodo + o.completo).join(); }
     sel.value = periodoSel;
-    const tg = tots.find((x) => x.periodo === periodoSel);
+    let tg = tots.find((x) => x.periodo === periodoSel);
+    if (!tg && enProd && periodoSel) {
+      // El producto no tiene nada en ese periodo: se muestra en ceros (nunca las cifras de otra pestaña)
+      const m = periodoSel.slice(0, 7), [y, mm] = m.split('-').map(Number), fin = String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0');
+      const ref = tots[0] || {}, q = periodoSel.slice(8);
+      tg = { nivel: 'total', clave: periodoSel, periodo: periodoSel, tipo: q ? 'Quincena' : 'Mes', desde: m + (q === 'Q2' ? '-16' : '-01'), hasta: m + '-' + (q === 'Q1' ? '15' : fin), completo: (m + '-' + (q === 'Q1' ? '15' : fin)) < HOY, ventas: 0, ventas_n: 0, pauta_iva: 0, gastos: 0, utilidad_total: 0, proveedores: 0, nomina: 0, empresa: 0, diezmo: 0, socio1: 0, socio2: 0, rentabilidad: null, roas: null, pct_prov: ref.pct_prov || 0, pct_trab: ref.pct_trab || 0, pct_emp: ref.pct_emp || 0, pct_diezmo: ref.pct_diezmo || 0, pct_s1: ref.pct_s1 || 0, pct_s2: ref.pct_s2 || 0 };
+    }
     if (!tg) return;
     const LP = dash.data('liquidacion_paises');
     const PA = dash.data('paises');
@@ -2126,7 +2135,7 @@
     const prodEf = window.idealabProducto ? window.idealabProducto.efectivo() : 'todos', prodNom = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' }[prodEf];
     $('liq-titulo').textContent = (paisCierre ? 'Cierre de ' + paisCierre : 'Cierre global') + (prodNom ? ' · ' + prodNom : '');
     { const k = window.idealabProducto ? window.idealabProducto.pctCompartido() : 50, kp = prodEf === 'peque' ? k : 100 - k;
-      $('liq-prod-aviso').textContent = prodNom ? 'Solo ' + prodNom + ': sus ventas, su pauta (campañas ' + ({ peque: 'con DEVO o PEQ en el nombre, o de la cuenta PEQUE', hilo: 'con HILO en el nombre', arte: 'sin DEVO, PEQ ni HILO en el nombre' }[prodEf]) + ') y su parte de los gastos (un gasto de varios productos se reparte en partes iguales). El cierre oficial, los comprobantes, los avances y la meta se manejan en «Global».' : ''; }
+      $('liq-prod-aviso').textContent = prodNom ? 'Solo ' + prodNom + ': sus ventas, su pauta (campañas ' + ({ peque: 'con DEVO en el nombre', hilo: 'con HILO en el nombre', arte: 'sin DEVO, PEQ ni HILO en el nombre ni de la cuenta PEQUE' }[prodEf]) + ') y su parte de los gastos (un gasto de varios productos se reparte en partes iguales). Lo del Peque anterior (niños) solo suma en «Global». El periodo, el cierre oficial, los comprobantes, los avances y la meta se manejan en «Global».' : ''; }
     $('liq-nota').textContent = 'Del ' + fLarga(tg.desde) + ' al ' + fLarga(tg.hasta) + (tg.completo ? '.' : ' — en curso, cifras parciales.') + (tg.parcial ? ' La pauta día a día solo está desde el ' + fLarga(tg.datos_desde) + '.' : '') + (paisCierre ? ' Incluye solo los gastos cargados a ' + paisCierre + '; los gastos «General» van al cierre global.' : '');
     document.querySelectorAll('[data-l]').forEach((el) => { el.dataset.source = fuente; el.dataset.where = 'clave=' + enc(t.clave); el.textContent = fmt(el.dataset.l, t[el.dataset.l]); if (el.dataset.l === 'utilidad_total') el.className = 'v ' + (t.utilidad_total >= 0 ? 'ag-pos' : 'ag-neg'); });
     $('liq-rent').textContent = 'Rentabilidad sobre pauta: ' + fmt('rentabilidad', t.rentabilidad) + ' · ROAS ' + fmt('roas', t.roas) + enLocal(t.utilidad_total);
