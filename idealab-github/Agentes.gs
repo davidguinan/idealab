@@ -111,6 +111,19 @@ function ventasMcp_(desde, hasta, producto) {
   const tasas = (() => { const t = SpreadsheetApp.openById(HOJA_ID).getSheetByName('Tasas'); return t ? t.getDataRange().getDisplayValues() : []; })();
   const filas = ventas_(productos)
     .map((v) => ({ fecha: agFecha_(v.fecha), producto: v.producto, pais: v.pais, moneda: v.moneda, valor: agValor_(v.valor), hoja: v.hoja, ad_id: v.ad_id || '' }))
-    .filter((v) => v.fecha && v.fecha >= desde && v.fecha <= hasta && (!producto || String(v.producto).toLowerCase() === String(producto).toLowerCase()));
+    .filter((v) => v.fecha && v.fecha >= desde && v.fecha <= hasta && (!producto || String(v.producto).toLowerCase().indexOf(String(producto).toLowerCase()) >= 0));
   return { desde, hasta, n: filas.length, ventas: filas.slice(0, 3000), tasas: tasas.slice(0, 400), aviso: filas.length > 3000 ? 'Hay más de 3000 ventas: pide un rango más corto.' : '' };
+}
+
+// Prueba del MCP sin salir del editor: lee ventas de ayer y hoy y los informes
+function probarMcp() {
+  const k = PropertiesService.getScriptProperties().getProperty('MCP_CLAVE');
+  const hoy = Utilities.formatDate(new Date(), 'America/Bogota', 'yyyy-MM-dd');
+  const ayer = Utilities.formatDate(new Date(Date.now() - 864e5), 'America/Bogota', 'yyyy-MM-dd');
+  const p = (b) => JSON.parse(entradaMcp_({ postData: { contents: JSON.stringify(Object.assign({ mcp: k }, b)) } }).getContent());
+  const v = p({ accion: 'mcp_ventas', desde: ayer, hasta: hoy });
+  Logger.log('ventas ok=' + v.ok + ' n=' + v.n + ' ' + (v.error || '') + ' ejemplo=' + JSON.stringify((v.ventas || []).slice(-2)));
+  const t = p({ accion: 'mcp_tareas' });
+  Logger.log('tareas ok=' + t.ok + ' ' + (t.error || Object.keys(t).join(',')));
+  Logger.log('bloqueo ok=' + p({ accion: 'meta_apagar' }).ok);
 }

@@ -1,0 +1,8 @@
+{
+  "name": "idealab-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP remoto del dashboard IdeaLab (Rentabilidad Meta Ads) para Claude",
+  "engines": { "node": ">=18" }
+}
