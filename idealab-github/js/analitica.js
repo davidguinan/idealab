@@ -20,12 +20,13 @@
     },
     paula: {
       nombre: 'Paula', pestana: 'Vexxa', rol: 'Analista de flujos y ventas de Vexxa',
-      fuente: 'Vexxa: mensajes, disparadores, flujos, ejecuciones y ventas', horario: 'Cada 3 horas',
+      fuente: 'Vexxa: mensajes, disparadores, flujos, ejecuciones y ventas', horario: '6:30 a. m., 12:30 p. m., 6:30 p. m. y 9:30 p. m., y cuando David se lo pide',
       tareas: [
         'Revisa que a cada mensaje con la frase clave de un flujo le haya arrancado ese flujo, y avisa a qué números no les arrancó.',
         'Mira dónde se quedan las personas dentro de cada flujo.',
         'Cuenta cuántos entraron a los flujos, por qué bot (línea) y de qué países.',
         'Cuenta cuántos compraron, de qué países y qué productos.',
+        'Si David se lo pide, aplica sus observaciones en Vexxa (cambios en flujos) o envía flujos a los números que él indique.',
       ],
     },
     jose: {
