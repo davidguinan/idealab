@@ -30,7 +30,7 @@
           if (!o.producto) { msg('Escribe el nombre del producto.', false); return; }
           ok.disabled = true; msg('Guardando…', true);
           const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
-          try { editando = null; await pedir({ accion: 'productos_guardar', producto: o, quien }); msg('Ficha de ' + o.producto + ' guardada. ONY ya la tiene en cuenta.', true); }
+          try { editando = null; await pedir({ accion: 'productos_guardar', producto: o, quien }); msg('Ficha de ' + o.producto + ' guardada. Los agentes ya la tienen en cuenta.', true); }
           catch (e) { editando = p.id || 'nuevo'; msg('No se pudo guardar: ' + (e.message || e), false); ok.disabled = false; }
         });
         no.addEventListener('click', () => { editando = null; pintar(); });
