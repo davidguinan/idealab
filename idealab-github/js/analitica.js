@@ -12,7 +12,7 @@
       nombre: 'Luis', pestana: 'Excel', rol: 'Analista de ventas del Excel', inmediato: true,
       fuente: 'Libro de ventas VEN 2026 (Arte, Devo e Hilo, por país)', horario: '6 a. m., 12 m. y 9 p. m.',
       tareas: [
-        'Analiza las ventas de HOY hasta ese momento, por producto y país.',
+        'Analiza las ventas de HOY hasta la hora de corte del informe, por producto y país.',
         'Separa el producto principal de los ORDER (ventas sin anuncio) y dice qué porcentaje es cada uno.',
         'Detecta ventas repetidas: mismo número y nombre con menos de 1 minuto de diferencia.',
         'En el cierre de las 9 p. m. compara el día con el anterior: si las ventas subieron o bajaron.',
@@ -43,6 +43,7 @@
       nombre: 'Gaby', pestana: 'Campañas', rol: 'Analista de campañas de Meta Ads',
       fuente: 'Meta Ads, Meta_diario del dashboard y el libro de ventas VEN 2026', horario: 'Todos los días a las 9:30 p. m.',
       tareas: [
+        'Antes de comparar fija un corte (la hora en que empieza) y lee todo hasta esa hora, para no comparar datos de momentos distintos.',
         'Primero verifica que los datos sean confiables: el gasto de Meta contra el del dashboard y las ventas del Excel contra las del dashboard, y avisa cualquier diferencia con su causa.',
         'Calcula cuánto gastó cada campaña con IVA incluido y cuánto vendió; ROAS por campaña y por país.',
         'Dice si cada campaña es ABO o CBO y cómo se comportó durante el día.',
@@ -93,6 +94,35 @@
   };
   const ESTADO = { ok: 'Sin novedad', alerta: 'Para revisar', error: 'No pudo trabajar' };
 
+  // ---- Mismo corte de datos: el informe y el dashboard tienen que mirar la misma foto
+  // Luis y Gaby (y Paula) anotan en datos.corte la hora hasta la que leyeron. Si el dashboard que tienes abierto
+  // es más viejo que el informe, los números no van a coincidir: se avisa y se actualiza solo una vez.
+  const USA_DASH = { luis: true, gaby: true };
+  const horaDash = () => {
+    const J = window.idealabUltimosDatos; if (!J) return 0;
+    if (J.generado) { const t = new Date(J.generado).getTime(); if (!isNaN(t)) return t; }
+    return document.body.dataset.copia ? 0 : (window.__anDatosHora || 0);
+  };
+  const horaCorta = (ms) => new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+  const corteDe = (r) => {
+    const c = r && r.datos && r.datos.corte;
+    if (c) { const m = String(c).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})/); if (m) { const t = Date.parse(m[1] + 'T' + ('0' + m[2]).slice(-2) + ':' + m[3] + ':00-05:00'); if (!isNaN(t)) return t; } }
+    const f = new Date(r && r.fecha).getTime(); return isNaN(f) ? 0 : f;
+  };
+  const dashViejo = (r) => { if (!r || !USA_DASH[actual]) return false; const d = horaDash(), c = corteDe(r); return !!c && (!d || c - d > 2 * 60000); };
+  let autoActualizado = {}, actualizando = false;
+  const actualizarDash = () => { const b = $('actualizar2') || $('actualizar'); if (!b) return false; actualizando = true; b.click(); return true; };
+  document.addEventListener('idealab-datos', () => {
+    if (!(window.idealabUltimosDatos && window.idealabUltimosDatos.generado) && !document.body.dataset.copia) window.__anDatosHora = Date.now();
+    actualizando = false; if ($('analitica') && !$('analitica').hidden) pintar();
+  });
+  // Al abrir un informe más nuevo que los datos del dashboard, se traen los datos una vez (sin que nadie tenga que acordarse)
+  const revisarCorte = () => {
+    const ult = datos && datos[actual] && datos[actual][0];
+    if (!dashViejo(ult) || autoActualizado[ult.id] || actualizando) return;
+    autoActualizado[ult.id] = true; actualizarDash();
+  };
+
   // Mientras haya informes pedidos en cola, se vuelve a mirar cada minuto
   const vigilar = () => {
     const hay = Object.keys(pendientes || {}).length > 0;
@@ -104,7 +134,7 @@
     if (cargando) return; cargando = true; error = ''; if (!silencio) pintar();
     try { const r = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = r.agentes || {}; pendientes = r.pendientes || {}; }
     catch (e) { const m = String((e && e.message) || e); error = /desconocida|agentes_ is not defined/i.test(m) ? 'Falta activar Analítica en el servidor (Agentes.gs).' : 'No se pudieron traer los informes: ' + m; }
-    cargando = false; vigilar(); pintar();
+    cargando = false; vigilar(); pintar(); revisarCorte();
   };
 
   const pintarTabs = () => {
@@ -120,6 +150,7 @@
     return '<article class="ag-card an-inf" data-estado="' + esc(r.estado) + '" data-id="' + esc(r.id) + '">'
       + '<header><span class="an-est">' + (ESTADO[r.estado] || esc(r.estado)) + '</span>'
       + (r.revisado ? '<span class="an-rev">✓ Revisado</span>' : '')
+      + (r.datos && r.datos.corte ? '<span class="an-corte" title="Hora hasta la que el agente leyó los datos">Datos hasta las ' + esc(horaCorta(corteDe(r))) + '</span>' : '')
       + '<time datetime="' + esc(r.fecha) + '">' + esc(fechaLarga(r.fecha)) + '</time></header>'
       + '<h3>' + esc(r.titulo) + '</h3><div class="an-res">' + md(r.resumen) + '</div>'
       + (r.detalle ? '<details' + (i === 0 ? ' open' : '') + '><summary>Ver informe completo</summary><div class="an-det">' + md(r.detalle) + '</div></details>' : '')
@@ -152,6 +183,11 @@
     html += '<div class="an-pedir"><button type="button" class="ag-btn an-pedir-btn" id="an-pedir" data-a="' + actual + '"' + (ocupado ? ' disabled' : '') + '>'
       + (pidiendo === actual ? (A.inmediato ? A.nombre + ' está haciendo el reporte…' : 'Pidiendo…') : pend && !A.inmediato ? 'Informe en cola' : 'Solicitar informe') + '</button>'
       + '<span class="ag-note">' + esc(nota) + '</span></div>';
+    if (!error && dashViejo(ult)) {
+      const d = horaDash();
+      html += '<div class="an-desfase" role="status"><span>⚠ ' + (actualizando ? 'Trayendo los datos más recientes del dashboard para que coincidan con este informe…' : 'Tu dashboard tiene datos ' + (d ? 'de las ' + esc(horaCorta(d)) : 'guardados') + ' y este informe de ' + A.nombre + ' usa datos hasta las ' + esc(horaCorta(corteDe(ult))) + ': los números no van a coincidir hasta que actualices.') + '</span>'
+        + (actualizando ? '' : '<button type="button" class="ag-btn" id="an-act-dash">↻ Actualizar datos</button>') + '</div>';
+    }
     if (error) html += '<p class="an-vacio an-err">' + esc(error) + '</p>';
     else if (cargando && !datos) html += '<p class="an-vacio">Trayendo los informes…</p>';
     else if (!lista.length) html += '<p class="an-vacio">' + A.nombre + ' todavía no ha dejado informes. Aparecerán aquí después de su próxima tarea.</p>';
@@ -166,7 +202,7 @@
   const elegir = (a, tocar) => {
     if (!AGENTES[a]) return;
     if (tocar) verPerfil = a === actual ? !verPerfil : true;
-    actual = a; LS.set('idealab_agente', a); pintar();
+    actual = a; LS.set('idealab_agente', a); pintar(); revisarCorte();
   };
 
   const solicitar = async (a) => {
@@ -204,6 +240,7 @@
     });
     $('an-cuerpo').addEventListener('click', async (e) => {
       const p = e.target.closest('#an-pedir'); if (p) { solicitar(p.dataset.a); return; }
+      if (e.target.closest('#an-act-dash')) { actualizarDash(); pintar(); return; }
       const g = e.target.closest('.an-fb-guardar'); if (g) { guardarFb(g.closest('.an-inf')); return; }
       const b = e.target.closest('.an-borrar'); if (!b) return;
       if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.conf = ''; b.textContent = 'Borrar'; }, 4000); return; }
@@ -221,6 +258,6 @@
   iniciar();
 
   window.idealabAnalitica = {
-    abrir: () => { pintar(); if (!datos || Date.now() - (window.__anCarga || 0) > 60000) { window.__anCarga = Date.now(); cargar(); } },
+    abrir: () => { pintar(); revisarCorte(); if (!datos || Date.now() - (window.__anCarga || 0) > 60000) { window.__anCarga = Date.now(); cargar(); } },
   };
 })();
