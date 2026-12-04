@@ -29,7 +29,7 @@ const HERRAMIENTAS = [
   {
     name: 'ventas_excel',
     title: 'Ventas del Excel (VEN 2026)',
-    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Con detalle=true trae también cada venta (sin teléfono). Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
+    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER). Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
     inputSchema: { type: 'object', properties: { desde: fecha, hasta: fecha, producto: { type: 'string', description: 'Opcional: arte, devo o hilo (parte del nombre)' }, detalle: { type: 'boolean', description: 'Opcional: incluir la lista de ventas (máx. 500)' } } },
     annotations: { readOnlyHint: true },
   },
@@ -67,13 +67,16 @@ function resumirVentas(r, detalle) {
   const tot = {}, dias = {};
   (r.ventas || []).forEach((v) => {
     const k = [v.producto, v.pais, v.moneda].join(' | ');
-    tot[k] = tot[k] || { producto: v.producto, pais: v.pais, moneda: v.moneda, ventas: 0, monto_local: 0 };
+    tot[k] = tot[k] || { producto: v.producto, pais: v.pais, moneda: v.moneda, ventas: 0, principal: 0, order: 0, monto_local: 0, monto_order: 0 };
     tot[k].ventas += 1; tot[k].monto_local += Number(v.valor) || 0;
+    if (v.ad_id) tot[k].principal += 1; else { tot[k].order += 1; tot[k].monto_order += Number(v.valor) || 0; }
     const d = (dias[v.fecha] = dias[v.fecha] || { fecha: v.fecha, ventas: 0 }); d.ventas += 1;
     const kp = String(v.producto || '').toLowerCase(); d[kp] = (d[kp] || 0) + 1;
   });
   const sinAnuncio = (r.ventas || []).filter((v) => !v.ad_id).length;
-  const out = { desde: r.desde, hasta: r.hasta, total_ventas: r.n, ventas_sin_anuncio: sinAnuncio, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  const n = r.n || 0, pct = (x) => (n ? Math.round((x / n) * 1000) / 10 : 0);
+  // ORDER = venta sin anuncio en el Excel (columna del anuncio vacía); principal = venta que vino de un anuncio
+  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
   if (r.aviso) out.aviso = r.aviso;
   if (detalle) out.ventas = (r.ventas || []).slice(-500);
   return out;

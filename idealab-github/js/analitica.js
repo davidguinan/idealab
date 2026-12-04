@@ -9,11 +9,14 @@
   const AGENTES = {
     luis: {
       nombre: 'Luis', pestana: 'Excel', rol: 'Analista de ventas del Excel',
-      fuente: 'Libro de ventas VEN 2026 (Arte, Devo e Hilo, por país)', horario: 'Cada hora',
+      fuente: 'Libro de ventas VEN 2026 (Arte, Devo e Hilo, por país)', horario: '6 a. m., 12 m. y 9 p. m., y cuando lo pidas',
+      pedir: true,
       tareas: [
-        'Cada hora revisa las ventas nuevas del libro por producto y país.',
-        'Temprano deja el cierre del día anterior: número de ventas, facturación y comparación con el día previo.',
-        'Avisa lo raro: ventas repetidas, sin anuncio asignado o montos fuera de lo normal.',
+        'A las 6 a. m., 12 m. y 9 p. m. analiza las ventas de HOY hasta ese momento, por producto y país.',
+        'Separa el producto principal de los ORDER (ventas sin anuncio) y te dice qué porcentaje es cada uno.',
+        'Detecta ventas repetidas del mismo cliente y montos fuera de lo normal.',
+        'En el cierre de las 9 p. m. compara el día con el anterior: si las ventas subieron o bajaron.',
+        'Con «Solicitar reporte» te hace uno al instante, a la hora que quieras.',
       ],
     },
     paula: {
@@ -38,7 +41,7 @@
   const ORDEN = ['luis', 'paula', 'jose'];
 
   let actual = AGENTES[LS.get('idealab_agente')] ? LS.get('idealab_agente') : 'luis';
-  let datos = null, cargando = false, error = '';
+  let datos = null, cargando = false, error = '', verPerfil = false, pidiendo = false, errPedir = '';
 
   // Texto con formato sencillo: títulos, negritas, listas, tablas y enlaces
   const md = (t) => {
@@ -96,13 +99,15 @@
     pintarTabs();
     const A = AGENTES[actual], lista = (datos && datos[actual]) || [], ult = lista[0];
     const estadoTxt = cargando && !datos ? 'Cargando…' : ult ? 'Último informe ' + hace(ult.fecha) : 'Aún sin informes';
-    let html = '<div class="an-grid">'
-      + '<article class="ag-card an-perfil" data-a="' + actual + '">'
+    let html = '<div class="an-grid' + (verPerfil ? '' : ' sin-perfil') + '">'
+      + '<article class="ag-card an-perfil" data-a="' + actual + '"' + (verPerfil ? '' : ' hidden') + '>'
       + '<div class="an-cab"><span class="an-ava" aria-hidden="true">' + A.nombre[0] + '</span><div><h2>' + A.nombre + '</h2><p class="an-rol">' + A.rol + '</p></div></div>'
       + '<dl class="an-ficha"><div><dt>Trabaja</dt><dd>' + A.horario + '</dd></div><div><dt>Lee</dt><dd>' + A.fuente + '</dd></div><div><dt>Estado</dt><dd>' + estadoTxt + '</dd></div></dl>'
       + '<h3>Sus tareas</h3><ul class="an-tareas">' + A.tareas.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>'
       + '<p class="ag-note">Corre solo como tarea programada de Claude y deja aquí lo que encuentra. No apaga anuncios ni cambia presupuestos: si algo hay que hacer, te lo propone.</p>'
       + '</article><div class="an-informes">';
+    if (A.pedir) html += '<div class="an-pedir"><button type="button" class="ag-btn an-pedir-btn" id="an-pedir"' + (pidiendo ? ' disabled' : '') + '>' + (pidiendo ? A.nombre + ' está haciendo el reporte…' : 'Solicitar reporte') + '</button>'
+      + '<span class="ag-note">' + (errPedir ? '<span class="an-err-txt">' + esc(errPedir) + '</span>' : 'Reporte de las ventas de hoy hasta este momento.') + '</span></div>';
     if (error) html += '<p class="an-vacio an-err">' + esc(error) + '</p>';
     else if (cargando && !datos) html += '<p class="an-vacio">Trayendo los informes…</p>';
     else if (!lista.length) html += '<p class="an-vacio">' + A.nombre + ' todavía no ha dejado informes. Aparecerán aquí después de su próxima tarea.</p>';
@@ -118,11 +123,28 @@
     caja.innerHTML = html;
   };
 
-  const elegir = (a) => { if (!AGENTES[a]) return; actual = a; LS.set('idealab_agente', a); pintar(); };
+  // Tocar la pestaña muestra (o esconde) el nombre del agente y lo que hace
+  const elegir = (a, tocar) => {
+    if (!AGENTES[a]) return;
+    if (tocar) verPerfil = a === actual ? !verPerfil : true;
+    actual = a; errPedir = ''; LS.set('idealab_agente', a); pintar();
+  };
+
+  const pedirLuis = async () => {
+    if (pidiendo) return; pidiendo = true; errPedir = ''; pintar();
+    try {
+      await window.idealabEnviar({ accion: 'agentes_luis_ya' });
+      const r = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = r.agentes || {};
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      errPedir = /desconocida/i.test(m) ? 'Falta actualizar el servidor para pedir reportes.' : 'No se pudo hacer el reporte: ' + m;
+    }
+    pidiendo = false; pintar();
+  };
 
   const iniciar = () => {
     const tabs = $('an-tabs'); if (!tabs) return;
-    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) elegir(b.dataset.a); });
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) elegir(b.dataset.a, true); });
     tabs.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       const i = ORDEN.indexOf(actual), n = ORDEN[(i + (e.key === 'ArrowRight' ? 1 : ORDEN.length - 1)) % ORDEN.length];
@@ -130,6 +152,7 @@
     });
     $('an-act').addEventListener('click', cargar);
     $('an-cuerpo').addEventListener('click', async (e) => {
+      if (e.target.closest('#an-pedir')) { pedirLuis(); return; }
       const b = e.target.closest('.an-borrar'); if (!b) return;
       if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.conf = ''; b.textContent = 'Borrar'; }, 4000); return; }
       b.disabled = true; b.textContent = 'Borrando…';

@@ -58,6 +58,11 @@ function agentes_(body) {
     } finally { lock.releaseLock(); }
     return { id };
   }
+  // Botón «Solicitar reporte» de la app: Luis hace el reporte de hoy en este momento
+  if (body.accion === 'agentes_luis_ya') {
+    const inf = informeLuis_();
+    return agentes_(Object.assign({ accion: 'agentes_informe', agente: 'luis' }, inf));
+  }
   if (body.accion === 'agentes_borrar') {
     const filas = h.getLastRow() > 1 ? h.getRange(2, 1, h.getLastRow() - 1, 1).getValues() : [];
     const i = filas.findIndex((r) => String(r[0]) === String(body.id));
@@ -110,9 +115,90 @@ function ventasMcp_(desde, hasta, producto) {
   const productos = h ? h.getDataRange().getDisplayValues() : [];
   const tasas = (() => { const t = SpreadsheetApp.openById(HOJA_ID).getSheetByName('Tasas'); return t ? t.getDataRange().getDisplayValues() : []; })();
   const filas = ventas_(productos)
-    .map((v) => ({ fecha: agFecha_(v.fecha), producto: v.producto, pais: v.pais, moneda: v.moneda, valor: agValor_(v.valor), hoja: v.hoja, ad_id: v.ad_id || '' }))
+    .map((v) => ({ fecha: agFecha_(v.fecha), producto: v.producto, pais: v.pais, moneda: v.moneda, valor: agValor_(v.valor), hoja: v.hoja, ad_id: v.ad_id || '', order: !v.ad_id, cliente: clienteCod_(v.numero) }))
     .filter((v) => v.fecha && v.fecha >= desde && v.fecha <= hasta && (!producto || String(v.producto).toLowerCase().indexOf(String(producto).toLowerCase()) >= 0));
   return { desde, hasta, n: filas.length, ventas: filas.slice(0, 3000), tasas: tasas.slice(0, 400), aviso: filas.length > 3000 ? 'Hay más de 3000 ventas: pide un rango más corto.' : '' };
+}
+
+// Código corto del comprador (no es el teléfono): sirve para ver si la misma persona compró dos veces
+function clienteCod_(numero) {
+  const d = String(numero || '').replace(/\D/g, '');
+  if (d.length < 7) return '';
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, d).slice(0, 4).map((b) => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+
+// ---------------------------------------------------------------- Reporte de Luis a pedido
+
+const luisMiles_ = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const luisPct_ = (a, b) => (b ? String(Math.round((a / b) * 1000) / 10).replace('.', ',') : '0') + '%';
+const luisCorto_ = (p) => { p = String(p || '').toLowerCase(); return p.indexOf('devo') >= 0 ? 'devo' : p.indexOf('hilo') >= 0 ? 'hilo' : p.indexOf('arte') >= 0 ? 'arte' : p; };
+
+// Ventas de HOY hasta este momento (hora de Colombia): principal vs ORDER, por producto y país, y compras repetidas.
+// Solo cuenta lo que está en el Excel; no inventa ni estima nada.
+function informeLuis_() {
+  const ahora = new Date();
+  const hoy = Utilities.formatDate(ahora, 'America/Bogota', 'yyyy-MM-dd');
+  const hora = Utilities.formatDate(ahora, 'America/Bogota', 'HH:mm');
+  const r = ventasMcp_(hoy, hoy);
+  const v = r.ventas || [];
+  const n = v.length, nOrd = v.filter((x) => x.order).length, nPri = n - nOrd;
+  const prod = { arte: 0, devo: 0, hilo: 0 };
+  v.forEach((x) => { const k = luisCorto_(x.producto); prod[k] = (prod[k] || 0) + 1; });
+
+  const g = {};
+  v.forEach((x) => {
+    const k = x.producto + '|' + x.pais + '|' + x.moneda;
+    const t = (g[k] = g[k] || { producto: x.producto, pais: x.pais, moneda: x.moneda, n: 0, pri: 0, ord: 0, monto: 0, mOrd: 0 });
+    t.n++; t.monto += x.valor || 0; if (x.order) { t.ord++; t.mOrd += x.valor || 0; } else t.pri++;
+  });
+  const filas = Object.keys(g).map((k) => g[k]).sort((a, b) => b.n - a.n);
+
+  // Repetidas: el mismo comprador con más de una venta principal del mismo producto hoy (un ORDER del mismo cliente es normal)
+  const rep = {};
+  v.forEach((x) => { if (!x.cliente || x.order) return; const k = x.cliente + '|' + x.producto; (rep[k] = rep[k] || []).push(x); });
+  const repetidas = Object.keys(rep).map((k) => rep[k]).filter((l) => l.length > 1);
+
+  const L = [];
+  L.push('# Ventas de hoy (' + hoy + ') hasta las ' + hora);
+  L.push('Reporte pedido desde la app. Montos en la moneda local de cada país.');
+  L.push('');
+  L.push('| Tipo | Ventas | % del total |');
+  L.push('|---|---|---|');
+  L.push('| Producto principal | ' + nPri + ' | ' + luisPct_(nPri, n) + ' |');
+  L.push('| ORDER (sin anuncio) | ' + nOrd + ' | ' + luisPct_(nOrd, n) + ' |');
+  L.push('| **Total** | **' + n + '** | 100% |');
+  L.push('');
+  L.push('## Por producto y país');
+  if (!filas.length) L.push('Todavía no hay ventas registradas hoy en el Excel.');
+  else {
+    L.push('| Producto | País | Ventas | Principal | ORDER | Monto |');
+    L.push('|---|---|---|---|---|---|');
+    filas.forEach((t) => L.push('| ' + t.producto + ' | ' + t.pais + ' | ' + t.n + ' | ' + t.pri + ' | ' + t.ord + ' | ' + luisMiles_(t.monto) + ' ' + t.moneda + ' |'));
+  }
+  L.push('');
+  L.push('## Ventas repetidas');
+  if (!repetidas.length) L.push('No hay compras repetidas del mismo cliente hoy.');
+  else repetidas.forEach((l) => L.push('- Cliente ' + l[0].cliente + ': ' + l.length + ' compras de ' + l[0].producto + ' en ' + l[0].pais + ' (' + l.map((x) => luisMiles_(x.valor) + ' ' + x.moneda).join(', ') + '). Revisa si es una compra doble o un error al registrar.'));
+  if (nOrd) {
+    L.push('');
+    L.push('## Ventas ORDER de hoy');
+    v.filter((x) => x.order).forEach((x) => L.push('- ' + x.producto + ' · ' + x.pais + ' · ' + luisMiles_(x.valor) + ' ' + x.moneda));
+  }
+  L.push('');
+  L.push('_La comparación con el día anterior va en el cierre de las 9 p. m._');
+
+  const resumen = n
+    ? 'Hoy hasta las ' + hora + ': **' + n + ' ventas** · principal ' + nPri + ' (' + luisPct_(nPri, n) + ') · ORDER ' + nOrd + ' (' + luisPct_(nOrd, n) + ').\n'
+      + 'Arte ' + prod.arte + ' · Devo ' + prod.devo + ' · Hilo ' + prod.hilo + '.'
+      + (repetidas.length ? '\nOjo: ' + repetidas.length + (repetidas.length === 1 ? ' cliente compró' : ' clientes compraron') + ' más de una vez el mismo producto.' : '')
+    : 'Hoy hasta las ' + hora + ' todavía no hay ventas registradas en el Excel.';
+  return {
+    titulo: 'A pedido · hoy hasta las ' + hora + ': ' + n + ' ventas',
+    resumen,
+    detalle: L.join('\n'),
+    estado: repetidas.length ? 'alerta' : 'ok',
+    datos: { fecha: hoy, hora, tipo: 'pedido', total_ventas: n, principal: nPri, order: nOrd, por_producto: prod },
+  };
 }
 
 // Prueba del MCP sin salir del editor: lee ventas de ayer y hoy y los informes

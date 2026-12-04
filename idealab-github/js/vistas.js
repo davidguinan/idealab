@@ -275,7 +275,8 @@
       el.textContent = okR && sel ? fmt(el.dataset.k, sel[el.dataset.k]) : '—';
       if (el.dataset.k === 'ganancia') { el.classList.toggle('ag-pos', !!sel && sel.ganancia > 0); el.classList.toggle('ag-neg', !!sel && sel.ganancia < 0); }
     });
-    $('k-ventas-s').textContent = sel && sel.sin_atrib_n ? num.format(sel.sin_atrib_n) + ' sin anuncio (ORDER)' : 'número de ventas';
+    // Ventas separadas: producto principal (con anuncio) y ORDER (sin anuncio)
+    $('k-ventas-s').textContent = okR && sel ? 'Principal ' + num.format(Math.max(0, (sel.ventas_total_n || 0) - (sel.sin_atrib_n || 0))) + ' · ORDER ' + num.format(sel.sin_atrib_n || 0) : 'número de ventas';
     // Facturación en moneda local y tasa usada (solo con un país elegido que no venda en COP)
     const kl = $('k-fact-local');
     const conLocal = okR && sel && sel.moneda && sel.moneda !== 'COP';
