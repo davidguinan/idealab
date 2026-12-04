@@ -69,10 +69,11 @@
     if (window.idealabProducto) window.idealabProducto.vista(v);
     document.querySelectorAll('[data-vista]').forEach((s) => { s.hidden = s.dataset.vista !== v; });
     document.querySelectorAll('#nav button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'producto' || v === 'boda' ? 'none' : '';
+    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'producto' || v === 'boda' || v === 'analisis' ? 'none' : '';
     if (v === 'notas' && window.idealabNotas) window.idealabNotas.abrir();
     if (window.idealabNotas && window.idealabNotas.vista) window.idealabNotas.vista(v);
     if (v === 'boda' && window.idealabBoda) window.idealabBoda.abrir();
+    if (v === 'analisis' && window.idealabAnalisis) window.idealabAnalisis.abrir();
     if (v === 'producto' && window.idealabProductos) window.idealabProductos.abrir();
     dash.setLink(v);
     dibujar();
@@ -2995,5 +2996,5 @@
   pintarTema();
   const ini = (location.hash || '').slice(1);
   window.idealabIrA = mostrar;
-  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'config'].includes(ini) ? ini : 'resumen');
+  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'analisis', 'config'].includes(ini) ? ini : 'resumen');
 })();

@@ -47,6 +47,8 @@ function doPost(e) {
   return responder(() => {
     const body = JSON.parse(e.postData.contents || '{}');
     validarClave_(body.clave);
+    // Análisis: mensajes de los agentes (Analisis.gs)
+    if (String(body.accion || '').indexOf('analisis_') === 0) return analisis_(body);
     // Creativos va aparte: las subidas son largas y no deben frenar el resto de la app
     if (String(body.accion || '').indexOf('creativos_') === 0) return creativos_(body, 'socios');
     if (body.accion === 'facturas') { const h = SpreadsheetApp.openById(HOJA_ID).getSheetByName('Facturas'); return { values: h ? h.getDataRange().getDisplayValues() : [] }; }

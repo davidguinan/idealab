@@ -74,6 +74,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <button type="button" data-v="paginas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg>Fan pages</button>
       <button type="button" data-v="numeros"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>Números</button>
       <button type="button" data-v="creativos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6M15 9h.01"/></svg>Creativos</button>
+      <button type="button" data-v="analisis"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5a5 5 0 0 1 3 4.5"/></svg>Análisis</button>
       <button type="button" data-v="contabilidad"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M21 7v5M21 7h-5"/></svg>Contabilidad</button>
       <button type="button" id="nav-ony" aria-controls="ony-panel" title="Consultar a ONY, tu asistente"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>Ony</button>
       <button type="button" data-v="notas"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Mis notas</button>
@@ -476,6 +477,21 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       </div>
     </section>
 
+    <!-- ANÁLISIS: mensajes de los agentes -->
+    <section class="ag-vista" id="analisis" data-vista="analisis" hidden>
+      <div class="ag-card">
+        <div class="ag-top"><div><h2>Análisis</h2>
+        <p class="ag-note">Aquí dejan sus mensajes los agentes. Cada uno tiene una tarea fija y la hace solo, a su hora. Los mensajes más nuevos salen arriba; los que dicen <b>Ver detalle</b> traen la lista completa.</p></div>
+          <button type="button" class="ag-btn" id="an-recargar">↻ Recargar</button></div>
+        <div class="an-tabs" id="an-tabs" role="tablist" aria-label="Área"></div>
+        <div class="an-agente" id="an-agente"></div>
+        <div class="ag-chips an-filtro" id="an-filtro"><button type="button" class="ag-btn" data-f="todos" aria-pressed="true">Todos</button><button type="button" class="ag-btn" data-f="alerta" aria-pressed="false">Solo alertas</button></div>
+        <p class="ag-msg" id="an-msg"></p>
+        <div class="an-lista" id="an-lista"></div>
+        <p class="ag-empty" id="an-vacio" hidden>Este agente todavía no ha dejado mensajes.</p>
+      </div>
+    </section>
+
     <!-- CONFIG -->
     <!-- BODA (personal: no usa datos del negocio) -->
     <section class="ag-vista" id="boda" data-vista="boda" hidden>
@@ -719,5 +735,6 @@ if ('serviceWorker' in navigator) {
 <script src="js/boda.js"></script>
 <script src="js/revision-datos.js"></script>
 <script src="js/detalle-avisos.js"></script>
+<script src="js/analisis.js"></script>
 </body>
 </html>
