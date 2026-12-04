@@ -41,8 +41,9 @@
     },
     gaby: {
       nombre: 'Gaby', pestana: 'Campañas', rol: 'Analista de campañas de Meta Ads',
-      fuente: 'Meta Ads (gasto, campañas, conjuntos) + ventas del Excel por anuncio', horario: 'Todos los días a las 9:30 p. m.',
+      fuente: 'Meta Ads, Meta_diario del dashboard y el libro de ventas VEN 2026', horario: 'Todos los días a las 9:30 p. m.',
       tareas: [
+        'Primero verifica que los datos sean confiables: el gasto de Meta contra el del dashboard y las ventas del Excel contra las del dashboard, y avisa cualquier diferencia con su causa.',
         'Calcula cuánto gastó cada campaña con IVA incluido y cuánto vendió; ROAS por campaña y por país.',
         'Dice si cada campaña es ABO o CBO y cómo se comportó durante el día.',
         'Si el ROAS cae y la campaña lleva 3 días seguidos con pérdidas, te avisa para apagarla.',
