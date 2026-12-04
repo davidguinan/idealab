@@ -1,47 +1,60 @@
-/* Analítica · agentes de IdeaLab (Luis, Paula, José)
-   Cada agente es una tarea programada de Claude que lee datos (Excel, Vexxa, Biblioteca de anuncios de Meta)
-   y deja su informe en la pestaña «Agentes» del servidor. Aquí solo se leen y se muestran. */
+/* Analítica · agentes de IdeaLab (Luis, Paula, José y Gaby)
+   Cada agente es una tarea programada de Claude que lee datos y deja su informe en la pestaña «Agentes» del servidor.
+   Aquí se leen, se piden informes a pedido y se les deja retroalimentación (la leen en su próxima tarea y la guardan en su memoria). */
 (function () {
   const $ = (id) => document.getElementById(id);
   const LS = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
   const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const yo = () => (window.idealabPersona && window.idealabPersona.nombre) || '';
 
   const AGENTES = {
     luis: {
-      nombre: 'Luis', pestana: 'Excel', rol: 'Analista de ventas del Excel',
-      fuente: 'Libro de ventas VEN 2026 (Arte, Devo e Hilo, por país)', horario: '6 a. m., 12 m. y 9 p. m., y cuando lo pidas',
-      pedir: true,
+      nombre: 'Luis', pestana: 'Excel', rol: 'Analista de ventas del Excel', inmediato: true,
+      fuente: 'Libro de ventas VEN 2026 (Arte, Devo e Hilo, por país)', horario: '6 a. m., 12 m. y 9 p. m.',
       tareas: [
-        'A las 6 a. m., 12 m. y 9 p. m. analiza las ventas de HOY hasta ese momento, por producto y país.',
-        'Separa el producto principal de los ORDER (ventas sin anuncio) y te dice qué porcentaje es cada uno.',
-        'Detecta ventas repetidas del mismo cliente y montos fuera de lo normal.',
+        'Analiza las ventas de HOY hasta ese momento, por producto y país.',
+        'Separa el producto principal de los ORDER (ventas sin anuncio) y dice qué porcentaje es cada uno.',
+        'Detecta ventas repetidas: mismo número y nombre con menos de 1 minuto de diferencia.',
         'En el cierre de las 9 p. m. compara el día con el anterior: si las ventas subieron o bajaron.',
-        'Con «Solicitar reporte» te hace uno al instante, a la hora que quieras.',
       ],
     },
     paula: {
-      nombre: 'Paula', pestana: 'Vexxa', rol: 'Analista de ventas y flujos de Vexxa',
-      fuente: 'Vexxa: ventas, líneas, flujos y ejecuciones', horario: 'Cada hora',
+      nombre: 'Paula', pestana: 'Vexxa', rol: 'Analista de flujos y ventas de Vexxa',
+      fuente: 'Vexxa: mensajes, disparadores, flujos, ejecuciones y ventas', horario: 'Cada 3 horas',
       tareas: [
-        'Cada hora revisa las ventas de Vexxa por línea, flujo, producto y anuncio.',
-        'Mide la conversión de conversaciones nuevas a compras y la compara con el periodo anterior.',
-        'Avisa si un flujo se detuvo, tiene ejecuciones fallidas o dejó de vender.',
+        'Revisa que a cada mensaje con la frase clave de un flujo le haya arrancado ese flujo, y avisa a qué números no les arrancó.',
+        'Mira dónde se quedan las personas dentro de cada flujo.',
+        'Cuenta cuántos entraron a los flujos, por qué bot (línea) y de qué países.',
+        'Cuenta cuántos compraron, de qué países y qué productos.',
       ],
     },
     jose: {
       nombre: 'José', pestana: 'Espi', rol: 'Espía de productos en la Biblioteca de anuncios de Meta',
-      fuente: 'Biblioteca de anuncios de Meta (tus países de venta)', horario: 'Dos veces al día (9 a. m. y 9 p. m.)',
+      fuente: 'Biblioteca de anuncios de Meta (Brasil y toda Latinoamérica donde vendes)', horario: 'Busca a las 6 a. m., 12 m. y 6 p. m.; análisis general a las 8 p. m.',
       tareas: [
-        'Busca productos digitales (PDF, devocionales, arteterapia, cuadernos para colorear, plantillas) con muchos anuncios activos.',
-        'Anota anunciante, cuántos anuncios tiene, desde cuándo pauta, el gancho y el enlace a la biblioteca.',
-        'Propone cuáles vale la pena modelar y cómo adaptarlos a tu marca.',
+        'Busca productos posicionados: fan pages con más de 15 anuncios activos, de cualquier nicho.',
+        'Anota anunciante, cuántos anuncios tiene, desde cuándo pauta, el gancho, los enfoques (dolor, felicidad…) y el enlace a la biblioteca.',
+        'A las 8 p. m. compara las tres búsquedas y elige los 10 productos ideales para modelar.',
+        'Por cada uno da el nivel de oportunidad por país: cuántas cuentas lo venden en cada país y con cuántos anuncios.',
+        'Propone cuáles modelar y cómo adaptarlos a tu marca, con los enlaces para que los revises.',
+      ],
+    },
+    gaby: {
+      nombre: 'Gaby', pestana: 'Campañas', rol: 'Analista de campañas de Meta Ads',
+      fuente: 'Meta Ads (gasto, campañas, conjuntos) + ventas del Excel por anuncio', horario: 'Todos los días a las 9:30 p. m.',
+      tareas: [
+        'Calcula cuánto gastó cada campaña con IVA incluido y cuánto vendió; ROAS por campaña y por país.',
+        'Dice si cada campaña es ABO o CBO y cómo se comportó durante el día.',
+        'Si el ROAS cae y la campaña lleva 3 días seguidos con pérdidas, te avisa para apagarla.',
+        'Si el ROAS es de 2 o más y se mantiene o sube, te avisa para escalar y subir presupuesto.',
+        'Solo recomienda: los cambios los hacen ustedes a mano para el día siguiente.',
       ],
     },
   };
-  const ORDEN = ['luis', 'paula', 'jose'];
+  const ORDEN = ['luis', 'paula', 'jose', 'gaby'];
 
   let actual = AGENTES[LS.get('idealab_agente')] ? LS.get('idealab_agente') : 'luis';
-  let datos = null, cargando = false, error = '', verPerfil = false, pidiendo = false, errPedir = '';
+  let datos = null, pendientes = {}, cargando = false, error = '', verPerfil = false, pidiendo = '', msgPedir = {}, sondeo = null;
 
   // Texto con formato sencillo: títulos, negritas, listas, tablas y enlaces
   const md = (t) => {
@@ -79,11 +92,18 @@
   };
   const ESTADO = { ok: 'Sin novedad', alerta: 'Para revisar', error: 'No pudo trabajar' };
 
-  const cargar = async () => {
-    if (cargando) return; cargando = true; error = ''; pintar();
-    try { const r = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = r.agentes || {}; }
+  // Mientras haya informes pedidos en cola, se vuelve a mirar cada minuto
+  const vigilar = () => {
+    const hay = Object.keys(pendientes || {}).length > 0;
+    if (hay && !sondeo) sondeo = setInterval(() => { if (!document.hidden && $('analitica') && !$('analitica').hidden) cargar(true); }, 60000);
+    if (!hay && sondeo) { clearInterval(sondeo); sondeo = null; }
+  };
+
+  const cargar = async (silencio) => {
+    if (cargando) return; cargando = true; error = ''; if (!silencio) pintar();
+    try { const r = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = r.agentes || {}; pendientes = r.pendientes || {}; }
     catch (e) { const m = String((e && e.message) || e); error = /desconocida|agentes_ is not defined/i.test(m) ? 'Falta activar Analítica en el servidor (Agentes.gs).' : 'No se pudieron traer los informes: ' + m; }
-    cargando = false; pintar();
+    cargando = false; vigilar(); pintar();
   };
 
   const pintarTabs = () => {
@@ -94,52 +114,83 @@
     });
   };
 
+  const tarjetaInforme = (r, i) => {
+    const fb = r.feedback ? '<div class="an-fb-hecho"><b>Tu retroalimentación' + (r.feedback_por ? ' (' + esc(r.feedback_por) + ')' : '') + ':</b> ' + esc(r.feedback) + '</div>' : '';
+    return '<article class="ag-card an-inf" data-estado="' + esc(r.estado) + '" data-id="' + esc(r.id) + '">'
+      + '<header><span class="an-est">' + (ESTADO[r.estado] || esc(r.estado)) + '</span>'
+      + (r.revisado ? '<span class="an-rev">✓ Revisado</span>' : '')
+      + '<time datetime="' + esc(r.fecha) + '">' + esc(fechaLarga(r.fecha)) + '</time></header>'
+      + '<h3>' + esc(r.titulo) + '</h3><div class="an-res">' + md(r.resumen) + '</div>'
+      + (r.detalle ? '<details' + (i === 0 ? ' open' : '') + '><summary>Ver informe completo</summary><div class="an-det">' + md(r.detalle) + '</div></details>' : '')
+      + fb
+      + '<details class="an-fb"><summary>' + (r.feedback ? 'Cambiar retroalimentación' : 'Retroalimentación / revisado') + '</summary>'
+      + '<label class="an-fb-chk"><input type="checkbox" class="an-fb-rev"' + (r.revisado ? ' checked' : '') + '> Revisado</label>'
+      + '<textarea class="an-fb-txt" rows="3" placeholder="Dile al agente qué ajustar: qué está bien, qué no importa, qué buscar distinto… Lo lee en su próxima tarea y lo guarda en su memoria.">' + esc(r.feedback) + '</textarea>'
+      + '<div class="an-fb-acc"><button type="button" class="ag-btn an-fb-guardar">Guardar</button><span class="an-fb-msg ag-note"></span></div></details>'
+      + '<button type="button" class="an-borrar" data-id="' + esc(r.id) + '" title="Borrar este informe">Borrar</button>'
+      + '</article>';
+  };
+
   const pintar = () => {
     const caja = $('an-cuerpo'); if (!caja) return;
     pintarTabs();
-    const A = AGENTES[actual], lista = (datos && datos[actual]) || [], ult = lista[0];
+    const A = AGENTES[actual], lista = (datos && datos[actual]) || [], ult = lista[0], pend = pendientes[actual];
     const estadoTxt = cargando && !datos ? 'Cargando…' : ult ? 'Último informe ' + hace(ult.fecha) : 'Aún sin informes';
     let html = '<div class="an-grid' + (verPerfil ? '' : ' sin-perfil') + '">'
       + '<article class="ag-card an-perfil" data-a="' + actual + '"' + (verPerfil ? '' : ' hidden') + '>'
       + '<div class="an-cab"><span class="an-ava" aria-hidden="true">' + A.nombre[0] + '</span><div><h2>' + A.nombre + '</h2><p class="an-rol">' + A.rol + '</p></div></div>'
-      + '<dl class="an-ficha"><div><dt>Trabaja</dt><dd>' + A.horario + '</dd></div><div><dt>Lee</dt><dd>' + A.fuente + '</dd></div><div><dt>Estado</dt><dd>' + estadoTxt + '</dd></div></dl>'
+      + '<dl class="an-ficha"><div><dt>Trabaja</dt><dd>' + A.horario + ' (y cuando lo pidas)</dd></div><div><dt>Lee</dt><dd>' + A.fuente + '</dd></div><div><dt>Estado</dt><dd>' + estadoTxt + '</dd></div></dl>'
       + '<h3>Sus tareas</h3><ul class="an-tareas">' + A.tareas.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>'
-      + '<p class="ag-note">Corre solo como tarea programada de Claude y deja aquí lo que encuentra. No apaga anuncios ni cambia presupuestos: si algo hay que hacer, te lo propone.</p>'
+      + '<p class="ag-note">Corre solo como tarea programada de Claude y deja aquí lo que encuentra. Recuerda tu retroalimentación en las próximas tareas. No apaga anuncios ni cambia presupuestos: si algo hay que hacer, te lo propone.</p>'
       + '</article><div class="an-informes">';
-    if (A.pedir) html += '<div class="an-pedir"><button type="button" class="ag-btn an-pedir-btn" id="an-pedir"' + (pidiendo ? ' disabled' : '') + '>' + (pidiendo ? A.nombre + ' está haciendo el reporte…' : 'Solicitar reporte') + '</button>'
-      + '<span class="ag-note">' + (errPedir ? '<span class="an-err-txt">' + esc(errPedir) + '</span>' : 'Reporte de las ventas de hoy hasta este momento.') + '</span></div>';
+    // Botón «Solicitar informe» al lado del agente
+    let nota = msgPedir[actual] || '';
+    if (!nota && pend) nota = A.nombre + ' tiene un informe pedido ' + hace(pend.fecha) + (pend.estado === 'tomada' ? ': ya lo está haciendo.' : ': lo empieza en la próxima ronda (máx. 1 hora).');
+    if (!nota) nota = A.inmediato ? 'Reporte de las ventas de hoy hasta este momento.' : 'Le pide a ' + A.nombre + ' un informe fuera de su horario.';
+    const ocupado = pidiendo === actual || (!!pend && !A.inmediato);
+    html += '<div class="an-pedir"><button type="button" class="ag-btn an-pedir-btn" id="an-pedir" data-a="' + actual + '"' + (ocupado ? ' disabled' : '') + '>'
+      + (pidiendo === actual ? (A.inmediato ? A.nombre + ' está haciendo el reporte…' : 'Pidiendo…') : pend && !A.inmediato ? 'Informe en cola' : 'Solicitar informe') + '</button>'
+      + '<span class="ag-note">' + esc(nota) + '</span></div>';
     if (error) html += '<p class="an-vacio an-err">' + esc(error) + '</p>';
     else if (cargando && !datos) html += '<p class="an-vacio">Trayendo los informes…</p>';
     else if (!lista.length) html += '<p class="an-vacio">' + A.nombre + ' todavía no ha dejado informes. Aparecerán aquí después de su próxima tarea.</p>';
-    lista.forEach((r, i) => {
-      html += '<article class="ag-card an-inf" data-estado="' + esc(r.estado) + '">'
-        + '<header><span class="an-est">' + (ESTADO[r.estado] || esc(r.estado)) + '</span><time datetime="' + esc(r.fecha) + '">' + esc(fechaLarga(r.fecha)) + '</time></header>'
-        + '<h3>' + esc(r.titulo) + '</h3><div class="an-res">' + md(r.resumen) + '</div>'
-        + (r.detalle ? '<details' + (i === 0 ? ' open' : '') + '><summary>Ver informe completo</summary><div class="an-det">' + md(r.detalle) + '</div></details>' : '')
-        + '<button type="button" class="an-borrar" data-id="' + esc(r.id) + '" title="Borrar este informe">Borrar</button>'
-        + '</article>';
-    });
+    lista.forEach((r, i) => { html += tarjetaInforme(r, i); });
     html += '</div></div>';
-    caja.innerHTML = html;
+    // No repintar encima de lo que alguien está escribiendo
+    const escribiendo = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('an-fb-txt') && caja.contains(document.activeElement);
+    if (!escribiendo) caja.innerHTML = html;
   };
 
   // Tocar la pestaña muestra (o esconde) el nombre del agente y lo que hace
   const elegir = (a, tocar) => {
     if (!AGENTES[a]) return;
     if (tocar) verPerfil = a === actual ? !verPerfil : true;
-    actual = a; errPedir = ''; LS.set('idealab_agente', a); pintar();
+    actual = a; LS.set('idealab_agente', a); pintar();
   };
 
-  const pedirLuis = async () => {
-    if (pidiendo) return; pidiendo = true; errPedir = ''; pintar();
+  const solicitar = async (a) => {
+    if (pidiendo) return; pidiendo = a; msgPedir[a] = ''; pintar();
     try {
-      await window.idealabEnviar({ accion: 'agentes_luis_ya' });
-      const r = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = r.agentes || {};
+      const r = await window.idealabEnviar({ accion: 'agentes_solicitar', agente: a, quien: yo() });
+      if (r && r.en_cola) msgPedir[a] = 'Listo: ' + AGENTES[a].nombre + ' hará el informe en la próxima ronda (máx. 1 hora). Aparecerá aquí arriba.';
+      const l = await window.idealabEnviar({ accion: 'agentes_leer', limite: 30 }); datos = l.agentes || {}; pendientes = l.pendientes || {};
     } catch (e) {
       const m = String((e && e.message) || e);
-      errPedir = /desconocida/i.test(m) ? 'Falta actualizar el servidor para pedir reportes.' : 'No se pudo hacer el reporte: ' + m;
+      msgPedir[a] = /desconocida/i.test(m) ? 'Falta actualizar el servidor para pedir informes.' : 'No se pudo pedir el informe: ' + m;
     }
-    pidiendo = false; pintar();
+    pidiendo = ''; vigilar(); pintar();
+  };
+
+  const guardarFb = async (card) => {
+    const id = card.dataset.id, txt = card.querySelector('.an-fb-txt').value.trim(), rev = card.querySelector('.an-fb-rev').checked;
+    const btn = card.querySelector('.an-fb-guardar'), msg = card.querySelector('.an-fb-msg');
+    btn.disabled = true; msg.textContent = 'Guardando…';
+    try {
+      await window.idealabEnviar({ accion: 'agentes_feedback', id, revisado: rev || !!txt, feedback: txt, quien: yo() });
+      Object.keys(datos || {}).forEach((k) => datos[k].forEach((r) => { if (r.id === id) { r.revisado = rev || !!txt; r.feedback = txt; r.feedback_por = yo(); } }));
+      document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      pintar();
+    } catch (e) { btn.disabled = false; msg.textContent = 'No se pudo guardar: ' + String((e && e.message) || e); }
   };
 
   const iniciar = () => {
@@ -150,20 +201,25 @@
       const i = ORDEN.indexOf(actual), n = ORDEN[(i + (e.key === 'ArrowRight' ? 1 : ORDEN.length - 1)) % ORDEN.length];
       elegir(n); const b = tabs.querySelector('[data-a="' + n + '"]'); if (b) b.focus();
     });
-    $('an-act').addEventListener('click', cargar);
     $('an-cuerpo').addEventListener('click', async (e) => {
-      if (e.target.closest('#an-pedir')) { pedirLuis(); return; }
+      const p = e.target.closest('#an-pedir'); if (p) { solicitar(p.dataset.a); return; }
+      const g = e.target.closest('.an-fb-guardar'); if (g) { guardarFb(g.closest('.an-inf')); return; }
       const b = e.target.closest('.an-borrar'); if (!b) return;
       if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.conf = ''; b.textContent = 'Borrar'; }, 4000); return; }
       b.disabled = true; b.textContent = 'Borrando…';
       try { await window.idealabEnviar({ accion: 'agentes_borrar', id: b.dataset.id }); Object.keys(datos || {}).forEach((k) => { datos[k] = datos[k].filter((r) => r.id !== b.dataset.id); }); pintar(); }
       catch (err) { b.disabled = false; b.textContent = 'No se pudo borrar'; }
     });
+    $('an-cuerpo').addEventListener('change', (e) => {
+      // Marcar revisado guarda al instante
+      if (!e.target.classList.contains('an-fb-rev')) return;
+      const card = e.target.closest('.an-inf'); if (card) guardarFb(card);
+    });
     pintar();
   };
   iniciar();
 
   window.idealabAnalitica = {
-    abrir: () => { pintar(); if (!datos || Date.now() - (window.__anCarga || 0) > 120000) { window.__anCarga = Date.now(); cargar(); } },
+    abrir: () => { pintar(); if (!datos || Date.now() - (window.__anCarga || 0) > 60000) { window.__anCarga = Date.now(); cargar(); } },
   };
 })();

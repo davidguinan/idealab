@@ -11,7 +11,8 @@
 
 const SERVIDOR_DEF = 'https://script.google.com/macros/s/AKfycbyE1mFlAslIAeAguL1hAoJD9TrVC85szu3RqJNE-J8-wIHAFl7ZPseecNb7IHNbJw3c/exec';
 const VERSION_PROTOCOLO = '2025-06-18';
-const AGENTES = ['luis', 'paula', 'jose'];
+const AGENTES = ['luis', 'paula', 'jose', 'gaby'];
+const AG_TXT = 'luis (Excel), paula (Vexxa), jose (Espi, Biblioteca de anuncios) o gaby (Campañas de Meta)';
 
 async function servidor(body) {
   const url = process.env.IDEALAB_SERVIDOR || SERVIDOR_DEF;
@@ -29,14 +30,14 @@ const HERRAMIENTAS = [
   {
     name: 'ventas_excel',
     title: 'Ventas del Excel (VEN 2026)',
-    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER). Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
-    inputSchema: { type: 'object', properties: { desde: fecha, hasta: fecha, producto: { type: 'string', description: 'Opcional: arte, devo o hilo (parte del nombre)' }, detalle: { type: 'boolean', description: 'Opcional: incluir la lista de ventas (máx. 500)' } } },
+    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER; hora de la venta; repetida=true si hay otra venta con el mismo número y nombre a menos de 1 minuto). Con con_tasas=true trae también la hoja Tasas (COP por 1 unidad de cada moneda, por día) y el IVA que usa el dashboard. Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
+    inputSchema: { type: 'object', properties: { desde: fecha, hasta: fecha, producto: { type: 'string', description: 'Opcional: arte, devo o hilo (parte del nombre)' }, detalle: { type: 'boolean', description: 'Opcional: incluir la lista de ventas (máx. 500)' }, con_tasas: { type: 'boolean', description: 'Opcional: incluir las tasas de cambio a COP (últimos 20 días) y el IVA' } } },
     annotations: { readOnlyHint: true },
   },
   {
     name: 'leer_informes',
     title: 'Leer informes de los agentes',
-    description: 'Últimos informes que los agentes dejaron en Analítica. agente: luis (Excel), paula (Vexxa) o jose (Espi, Biblioteca de anuncios). Sirve para comparar con el informe anterior y no repetir hallazgos.',
+    description: 'Últimos informes que los agentes dejaron en Analítica, con la retroalimentación de los socios (revisado, feedback). agente: ' + AG_TXT + '. Sirve para comparar con el informe anterior y no repetir hallazgos.',
     inputSchema: { type: 'object', properties: { agente: { type: 'string', enum: AGENTES }, limite: { type: 'integer', minimum: 1, maximum: 30, description: 'Cuántos informes (por defecto 5)' } } },
     annotations: { readOnlyHint: true },
   },
@@ -53,6 +54,34 @@ const HERRAMIENTAS = [
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'memoria_agente',
+    title: 'Memoria del agente',
+    description: 'Lo que el agente aprendió en tareas anteriores y la retroalimentación nueva que los socios le dejaron en sus informes (feedback_nuevo: léela y aplícala; queda marcada como vista). Llámala SIEMPRE al empezar cada tarea. agente: ' + AG_TXT + '.',
+    inputSchema: { type: 'object', required: ['agente'], properties: { agente: { type: 'string', enum: AGENTES } } },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'guardar_aprendizaje',
+    title: 'Guardar aprendizaje del agente',
+    description: 'Guarda en la memoria del agente una regla o aprendizaje corto (ej. lo que pidió David en su retroalimentación, o algo que funcionó) para recordarlo en las próximas tareas. Una idea por llamada, en una o dos frases.',
+    inputSchema: { type: 'object', required: ['agente', 'texto'], properties: { agente: { type: 'string', enum: AGENTES }, texto: { type: 'string', maxLength: 3000 } } },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'solicitudes_pendientes',
+    title: 'Solicitudes de informe pendientes',
+    description: 'Informes que los socios pidieron desde la app con el botón «Solicitar informe» y que siguen sin hacerse (agente, fecha, quién lo pidió).',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'tomar_solicitud',
+    title: 'Tomar una solicitud de informe',
+    description: 'Marca una solicitud como tomada (ya se despertó al agente para hacerla). Se marca hecha sola cuando el agente publica su informe.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    annotations: { readOnlyHint: false, destructiveHint: false },
   },
   {
     name: 'tareas_equipo',
@@ -74,9 +103,10 @@ function resumirVentas(r, detalle) {
     const kp = String(v.producto || '').toLowerCase(); d[kp] = (d[kp] || 0) + 1;
   });
   const sinAnuncio = (r.ventas || []).filter((v) => !v.ad_id).length;
+  const repetidas = (r.ventas || []).filter((v) => v.repetida).length;
   const n = r.n || 0, pct = (x) => (n ? Math.round((x / n) * 1000) / 10 : 0);
   // ORDER = venta sin anuncio en el Excel (columna del anuncio vacía); principal = venta que vino de un anuncio
-  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, ventas_repetidas: repetidas, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
   if (r.aviso) out.aviso = r.aviso;
   if (detalle) out.ventas = (r.ventas || []).slice(-500);
   return out;
@@ -87,14 +117,21 @@ async function llamar(nombre, a) {
   if (nombre === 'ventas_excel') {
     const hasta = a.hasta || hoyBog(), desde = a.desde || hasta;
     if (desde > hasta) throw new Error('«desde» no puede ser después de «hasta».');
-    return resumirVentas(await servidor({ accion: 'mcp_ventas', desde, hasta, producto: a.producto || '' }), a.detalle);
+    const r = await servidor({ accion: 'mcp_ventas', desde, hasta, producto: a.producto || '' });
+    const out = resumirVentas(r, a.detalle);
+    if (a.con_tasas) { const t = r.tasas || []; out.tasas = { encabezado: t[0] || [], filas: t.slice(1).slice(-20) }; out.iva = 1.19; out.nota_tasas = 'Tasas = COP por 1 unidad de cada moneda, por día. El dashboard suma el IVA (×1,19) al gasto de Meta.'; }
+    return out;
   }
+  if (nombre === 'memoria_agente') { if (!AGENTES.includes(a.agente)) throw new Error('agente no válido.'); const r = await servidor({ accion: 'agentes_memoria', agente: a.agente }); delete r.ok; return r; }
+  if (nombre === 'guardar_aprendizaje') { if (!AGENTES.includes(a.agente)) throw new Error('agente no válido.'); await servidor({ accion: 'agentes_memoria_guardar', agente: a.agente, texto: a.texto }); return { guardado: true }; }
+  if (nombre === 'solicitudes_pendientes') { const r = await servidor({ accion: 'agentes_solicitudes' }); return { pendientes: r.pendientes || [] }; }
+  if (nombre === 'tomar_solicitud') { await servidor({ accion: 'agentes_solicitud_tomar', id: a.id }); return { tomada: true }; }
   if (nombre === 'leer_informes') {
     const r = await servidor({ accion: 'agentes_leer', agente: a.agente || '', limite: Math.min(Number(a.limite) || 5, 30) });
     return r.agentes;
   }
   if (nombre === 'publicar_informe') {
-    if (!AGENTES.includes(a.agente)) throw new Error('agente debe ser luis, paula o jose.');
+    if (!AGENTES.includes(a.agente)) throw new Error('agente debe ser luis, paula, jose o gaby.');
     const r = await servidor({ accion: 'agentes_informe', agente: a.agente, titulo: a.titulo, resumen: a.resumen, detalle: a.detalle || '', estado: a.estado || 'ok', datos: a.datos || null });
     return { publicado: true, id: r.id, ver_en: 'https://davidguinan.github.io/idealab/idealab-github/ → Analítica' };
   }
@@ -105,7 +142,7 @@ async function llamar(nombre, a) {
 async function atender(msg) {
   const { id, method, params } = msg;
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
-  if (method === 'initialize') return ok({ protocolVersion: (params && params.protocolVersion) || VERSION_PROTOCOLO, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'idealab', title: 'IdeaLab · Dashboard', version: '1.0.0' }, instructions: 'Datos del dashboard de IdeaLab (Rentabilidad Meta Ads): ventas del Excel VEN 2026 por producto (Arte, Devo, Hilo) y país, tareas del equipo, e informes de los agentes de Analítica (luis = Excel, paula = Vexxa, jose = Espi/Biblioteca de anuncios). Usa siempre datos reales; si un dato no está, dilo.' });
+  if (method === 'initialize') return ok({ protocolVersion: (params && params.protocolVersion) || VERSION_PROTOCOLO, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'idealab', title: 'IdeaLab · Dashboard', version: '1.0.0' }, instructions: 'Datos del dashboard de IdeaLab (Rentabilidad Meta Ads): ventas del Excel VEN 2026 por producto (Arte, Devo, Hilo) y país, tareas del equipo, e informes, memoria y solicitudes de los agentes de Analítica (luis = Excel, paula = Vexxa, jose = Espi/Biblioteca de anuncios, gaby = Campañas de Meta). Usa siempre datos reales; si un dato no está, dilo.' });
   if (method === 'ping') return ok({});
   if (method === 'tools/list') return ok({ tools: HERRAMIENTAS });
   if (method === 'tools/call') {

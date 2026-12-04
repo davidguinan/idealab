@@ -887,6 +887,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .an-tabs [data-a="luis"] { --a: #22C55E; }
 .an-tabs [data-a="paula"] { --a: #00E5A0; }
 .an-tabs [data-a="jose"] { --a: #A78BFA; }
+.an-tabs [data-a="gaby"] { --a: #F59E0B; }
 .an-tabs .pt-dot { background: var(--a); }
 .an-tabs button[aria-selected="true"] { border-color: color-mix(in srgb, var(--a) 60%, transparent); }
 .an-tabs button.an-alerta::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ag-warn); margin-left: 2px; }
@@ -895,6 +896,7 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .an-perfil { --a: #22C55E; position: sticky; top: 16px; }
 .an-perfil[data-a="paula"] { --a: #00E5A0; }
 .an-perfil[data-a="jose"] { --a: #A78BFA; }
+.an-perfil[data-a="gaby"] { --a: #F59E0B; }
 .an-cab { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .an-ava { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: var(--a); background: color-mix(in srgb, var(--a) 14%, transparent); border: 1px solid color-mix(in srgb, var(--a) 45%, transparent); flex: none; }
 .an-cab h2 { font-size: 17px; margin: 0; }
@@ -914,6 +916,13 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .an-pedir-btn { border-color: color-mix(in srgb, #22C55E 55%, transparent); }
 .an-pedir-btn:disabled { opacity: .7; cursor: progress; }
 .an-err-txt { color: var(--ag-bad); }
+.an-rev { margin-left: auto; margin-right: 8px; font-size: 11.5px; color: var(--ag-ok); }
+.an-fb-hecho { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--ag-acc) 10%, transparent); border: 1px solid color-mix(in srgb, var(--ag-acc) 25%, transparent); }
+.an-inf .an-fb { margin-top: 8px; }
+.an-fb-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 6px; cursor: pointer; }
+.an-fb-txt { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ag-line); background: transparent; color: inherit; resize: vertical; }
+.an-fb-acc { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.an-fb-acc .ag-note { margin: 0; }
 .an-vacio { margin: 0; padding: 28px 20px; border: 1px dashed var(--ag-line); border-radius: 16px; color: var(--ag-muted); font-size: 13.5px; text-align: center; }
 .an-err { color: var(--ag-bad); border-color: rgba(251,113,133,.35); }
 .an-inf header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 12px; color: var(--ag-muted); }
