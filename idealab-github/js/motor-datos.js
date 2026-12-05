@@ -344,7 +344,9 @@
     if (!c || !c.v || !c.v.j) return false;
     try {
       const pr = c.v.rango || '|';
-      if (pr !== '|') { const [d, h] = pr.split('|'); params = { ...params, desde: d, hasta: h }; }
+      // La copia guardada solo se muestra si es del mismo periodo que se va a ver (la app abre en «Hoy»):
+      // una copia de otro día mostraría datos viejos con la fecha cambiada.
+      if (pr !== (params.desde || '') + '|' + (params.hasta || '')) return false;
       ultimoRango = pr;
       cargarTodo(c.v.j);
       try { mostrarAvisosDatos(c.v.j); } catch (e) {}

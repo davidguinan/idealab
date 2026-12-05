@@ -27,7 +27,7 @@
   const SVGNS = 'http://www.w3.org/2000/svg';
 
   // ---------- Fechas ----------
-  const HOY = hoyBog();
+  let HOY = hoyBog();
   const rangoRapido = (k) => {
     if (k === 'hoy') return [HOY, HOY];
     if (k === 'ayer') return [sumar(HOY, -1), sumar(HOY, -1)];
@@ -41,9 +41,23 @@
     if (d > h) d = h;
     dash.setParams({ desde: d, hasta: h, t_rango: JSON.stringify({ since: d, until: h }), t_hoy: JSON.stringify({ since: HOY, until: HOY }) });
   };
-  const porDefecto = () => { $('r-rapido').value = '7'; fijarRango(...rangoRapido('7')); };
+  // La app siempre abre en «Hoy» (el día en curso en Colombia)
+  const porDefecto = () => { $('r-rapido').value = 'hoy'; fijarRango(...rangoRapido('hoy')); };
   porDefecto();
-  $('r-rapido').addEventListener('change', (e) => { if (e.target.value !== 'custom') fijarRango(...rangoRapido(e.target.value)); });
+  const ponerMax = () => { $('f-desde').max = HOY; $('f-hasta').max = HOY; };
+  ponerMax();
+  // Si la app quedó abierta y cambió el día, HOY se actualiza: el periodo rápido elegido (Hoy, Ayer, 7 días…) se recalcula
+  // y si estaba en una fecha personalizada vuelve a «Hoy».
+  const revisarDia = () => {
+    const h = hoyBog(); if (h === HOY) return;
+    HOY = h; ponerMax();
+    const k = $('r-rapido').value;
+    if (k === 'custom') porDefecto(); else fijarRango(...rangoRapido(k));
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarDia(); });
+  window.addEventListener('focus', revisarDia);
+  setInterval(revisarDia, 60000);
+  $('r-rapido').addEventListener('change', (e) => { HOY = hoyBog(); ponerMax(); if (e.target.value !== 'custom') fijarRango(...rangoRapido(e.target.value)); });
   ['f-desde', 'f-hasta'].forEach((id) => {
     const el = $(id);
     el.addEventListener('change', () => {
@@ -55,7 +69,6 @@
     el.addEventListener('blur', () => { el.value = dash.params()[id === 'f-desde' ? 'desde' : 'hasta'] || ''; });
   });
   const FUENTES = ['meta_rango', 'meta_hoy', 'meta_campanas', 'meta_conjuntos', 'meta_diario', 'meta_creativos', 'meta_paginas', 'ventas', 'tasas', 'gastos', 'config', 'cierres', 'cambios', 'numeros'];
-  $('actualizar').addEventListener('click', () => FUENTES.forEach((id) => dash.refresh(id)));
   $('actualizar2').addEventListener('click', () => { const t = $('ag-actualizado'); if (t) t.textContent = 'Actualizando…'; if (window.idealabRol === 'creativos') dash.refresh('creativos'); else FUENTES.forEach((id) => dash.refresh(id)); });
 
   // ---------- Navegación ----------
@@ -226,7 +239,10 @@
     const R = dash.data('resumen'), okR = R.status === 'ok';
     const filas = okR ? R.data : [];
     const paises = dash.data('paises').status === 'ok' ? dash.data('paises').data : [];
-    const ORDEN = [...new Set(paises.map((x) => x.pais))];
+    // Orden fijo de países en todas las pestañas y productos (los que no estén en la lista van al final, en orden alfabético)
+    const ORDEN_FIJO = ['Colombia', 'Chile', 'México', 'Argentina', 'Venezuela', 'España'];
+    const posPais = (x) => { const i = ORDEN_FIJO.findIndex((o) => o.localeCompare(x, 'es', { sensitivity: 'base' }) === 0); return i < 0 ? 99 : i; };
+    const ORDEN = [...new Set(paises.map((x) => x.pais))].sort((a, c) => posPais(a) - posPais(c) || String(a).localeCompare(c, 'es'));
     if (paisSel && !ORDEN.includes(paisSel)) paisSel = null;
     const clave = paisSel ? 'pais|' + paisSel : 'total|todos';
     const sel = filas.find((f) => f.clave === clave);
