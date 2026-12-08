@@ -291,8 +291,8 @@
     fn: ({ answer }) => ({ columns: ['periodo', 'valor'], rows: valores(answer).slice(1).map((r) => ({ periodo: String(r[0] || '').trim(), valor: leerValor(r[1]) })).filter((r) => /^\d{4}(-\d{2})?$/.test(r.periodo) && r.valor > 0) }),
   });
   dash.loader('avances', {
-    description: 'La pestaña Avances: cada envío de dinero de un proveedor (fecha, país, monto en moneda local, tasa, valor en COP y cierre al que cuenta).',
-    fn: ({ answer }) => ({ columns: ['id', 'fecha', 'pais', 'moneda', 'monto', 'tasa', 'cop', 'periodo', 'nota', 'quien', 'registrado'], rows: valores(answer).slice(1).filter((r) => r[0]).map((r) => ({ id: String(r[0]), fecha: leerFecha(r[1]), pais: String(r[2] || '').trim(), moneda: String(r[3] || '').trim(), monto: leerValor(r[4]), tasa: leerValor(r[5]), cop: leerValor(r[6]), periodo: String(r[7] || '').trim(), nota: String(r[8] || ''), quien: String(r[9] || ''), registrado: String(r[10] || '') })) }),
+    description: 'La pestaña Avances: cada envío de dinero de un proveedor (fecha, país, monto en moneda local, tasa, valor en COP y cierre al que cuenta; desde dic 2026 el cierre es el mes, aunque el avance se haya anotado en una quincena).',
+    fn: ({ answer }) => ({ columns: ['id', 'fecha', 'pais', 'moneda', 'monto', 'tasa', 'cop', 'periodo', 'nota', 'quien', 'registrado'], rows: valores(answer).slice(1).filter((r) => r[0]).map((r) => ({ id: String(r[0]), fecha: leerFecha(r[1]), pais: String(r[2] || '').trim(), moneda: String(r[3] || '').trim(), monto: leerValor(r[4]), tasa: leerValor(r[5]), cop: leerValor(r[6]), periodo: ((x) => (x && x.slice(0, 7) >= (window.IDEALAB_MENSUAL_DESDE || '2026-12') ? x.slice(0, 7) + '-M' : x))(String(r[7] || '').trim()), nota: String(r[8] || ''), quien: String(r[9] || ''), registrado: String(r[10] || '') })) }),
   });
   dash.loader('cambios', {
     description: 'La pestaña Cambios_programados como filas: cada cambio pedido para Meta, cuándo se aplica y su estado.',
@@ -329,9 +329,14 @@
     },
   });
   // Tasa única del cierre: la misma en toda la app (Resumen, Campañas, Gráficas y Contabilidad).
-  // Todas las ventas de una quincena se pasan a pesos con UNA tasa: la puesta a mano para ese país y quincena
-  // (pestaña Tasas_cierre) o, si no hay, la de la pestaña Tasas (con colchón) al último día de la quincena (o a hoy si sigue en curso).
-  const quincenaDe = (f) => { const m = f.slice(0, 7), d = Number(f.slice(8, 10)); const fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return d <= 15 ? { periodo: m + '-Q1', hasta: m + '-15' } : { periodo: m + '-Q2', hasta: m + '-' + String(fin).padStart(2, '0') }; };
+  // Todas las ventas de un periodo de cierre se pasan a pesos con UNA tasa: la puesta a mano para ese país y periodo
+  // (pestaña Tasas_cierre) o, si no hay, la de la pestaña Tasas al último día del periodo (o a hoy si sigue en curso).
+  // Hasta noviembre de 2026 el periodo de cierre es la quincena (esos cierres quedan como se guardaron);
+  // desde diciembre de 2026 (MENSUAL_DESDE) el cierre es mensual: el mes completo, que se revisa y guarda el día 1 del mes siguiente.
+  // Su id es «aaaa-mm-M» (ej. 2026-12-M) para que Sheets no lo convierta en fecha.
+  const MENSUAL_DESDE = window.IDEALAB_MENSUAL_DESDE || '2026-12';
+  const quincenaDe = (f) => { const m = f.slice(0, 7); if (m >= MENSUAL_DESDE) { const fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return { periodo: m + '-M', hasta: m + '-' + String(fin).padStart(2, '0') }; } return quincenaDeVieja(f); };
+  const quincenaDeVieja = (f) => { const m = f.slice(0, 7), d = Number(f.slice(8, 10)); const fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return d <= 15 ? { periodo: m + '-Q1', hasta: m + '-15' } : { periodo: m + '-Q2', hasta: m + '-' + String(fin).padStart(2, '0') }; };
   const tasaCierreDe = (tasas, tasas_cierre, moneda, pais, fecha) => {
     if (!moneda || moneda === 'COP') return 1;
     const q = quincenaDe(fecha);
@@ -344,7 +349,7 @@
   };
   dash.calc('ventas_cop', {
     title: 'Ventas en pesos colombianos',
-    description: 'Cada venta convertida a COP con la tasa única del cierre de su quincena y país (la puesta a mano en Tasas_cierre o la de Tasas con colchón al cierre), igual que en Contabilidad.',
+    description: 'Cada venta convertida a COP con la tasa única del cierre de su periodo (quincena hasta nov 2026, mes desde dic 2026) y país (la puesta a mano en Tasas_cierre o la de Tasas al cierre), igual que en Contabilidad.',
     inputs: ['ventas', 'tasas_aj', 'tasas_cierre'],
     fn: (ventas, tasas, tasas_cierre) => {
       const fechas = tasas.map((t) => t.fecha).sort();
@@ -420,7 +425,7 @@
         const ventas = Math.round(x.ventas_cop + x.sin_atrib_cop);
         // Moneda local: solo cuando el renglón es de un país (o de una campaña/anuncio de ese país)
         const moneda = x.nivel !== 'total' ? monedaDe[x.pais] || null : null;
-        // La misma tasa del cierre que usa Contabilidad (la de la quincena donde termina el rango)
+        // La misma tasa del cierre que usa Contabilidad (la del periodo de cierre —quincena o mes— donde termina el rango)
         const tasa = moneda ? tasaCierreDe(tasas, tasas_cierre, moneda, x.pais, hasta) : null;
         const qC = quincenaDe(hasta), hoyC = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
         const manualC = moneda && moneda !== 'COP' && (tasas_cierre || []).some((t) => t.periodo === qC.periodo && t.pais === x.pais && t.tasa);
@@ -706,11 +711,11 @@
   });
 
   dash.calc('liquidacion', {
-    title: 'Cierres por quincena y mes',
+    title: 'Cierres por quincena (hasta nov 2026) y por mes',
     description: 'Por periodo (filas total) y por periodo y país (filas pais, también en moneda local con la tasa de Tasas al cierre del periodo): ventas, pauta con IVA, utilidad de países, gastos, utilidad total, comisión de proveedores (% de la utilidad de cada país, si es positiva), nómina (% de la utilidad total; si hay trabajadores en Config, la suma de sus % y una fila trabajador por persona con su pago), empresa (% de la utilidad total), diezmo (% de la utilidad después de proveedores y nómina, 10 % por defecto) y lo que queda para cada socio, con los porcentajes de la pestaña Config.',
     inputs: ['meta_dias', 'ventas', 'gastos', 'config', 'paises', 'tasas_aj', 'facturas_cont', 'tasas_cierre', 'cierres', 'cierres_paises'],
     fn: (meta_dias, ventas_raw, gastos0, config, paises, tasas, facturas_cont, tasas_cierre, cierres, cierres_paises) => {
-      // Gastos pagados y pendientes + facturas por pagar: todos se descuentan en la quincena de su fecha de creación
+      // Gastos pagados y pendientes + facturas por pagar: todos se descuentan en el periodo de su fecha de creación (quincena hasta nov 2026, mes desde dic 2026)
       const gastos = [...gastos0, ...facturas_cont.map((f) => ({ fecha: f.creada, valor: f.valor, pais: 'General', concepto: f.concepto + ' (pendiente)' }))];
       const periodosDe = (fechas) => {
         const meses = [...new Set(fechas.map((f) => f.slice(0, 7)))].sort();
@@ -718,6 +723,8 @@
         meses.forEach((m) => {
           const [y, mm] = m.split('-').map(Number);
           const fin = new Date(Date.UTC(y, mm, 0)).getUTCDate();
+          // Desde MENSUAL_DESDE solo hay cierre del mes completo; antes, sus dos quincenas (y el mes como suma de ellas)
+          if (m >= MENSUAL_DESDE) { out.push({ periodo: m + '-M', tipo: 'Mes', mensual: true, desde: m + '-01', hasta: m + '-' + String(fin).padStart(2, '0') }); return; }
           out.push({ periodo: m + '-Q1', tipo: 'Quincena', desde: m + '-01', hasta: m + '-15' });
           out.push({ periodo: m + '-Q2', tipo: 'Quincena', desde: m + '-16', hasta: m + '-' + String(fin).padStart(2, '0') });
           out.push({ periodo: m, tipo: 'Mes', desde: m + '-01', hasta: m + '-' + String(fin).padStart(2, '0') });
@@ -765,10 +772,10 @@
             const manual = moneda !== 'COP' ? (tasas_cierre || []).find((t) => t.periodo === p.periodo && t.pais === x.pais) : null;
             const tasa_auto = tasaAl(moneda, fCierre), tasa_real = tasaAl(moneda, fCierre, true);
             const ventas_local = r2(x.ventas_local);
-            // Quincena: UNA tasa (la puesta a mano o la de Tasas al cierre). Mes: la suma de sus dos quincenas, cada una con su tasa,
-            // para que el mes dé exactamente lo mismo que sus quincenas y que el Resumen.
+            // Quincena y mes de cierre mensual (desde dic 2026): UNA tasa (la puesta a mano o la de Tasas al cierre).
+            // Mes anterior a dic 2026: la suma de sus dos quincenas, cada una con su tasa, para que dé lo mismo que sus quincenas guardadas.
             let tasa = manual ? manual.tasa : tasa_auto, ventasCop;
-            if (p.tipo === 'Mes' && moneda !== 'COP') {
+            if (p.tipo === 'Mes' && !p.mensual && moneda !== 'COP') {
               let s_ = 0, falta = false;
               Object.entries(x.porQ || {}).forEach(([q, loc]) => { const t = tasaCierreDe(tasas, tasas_cierre, moneda, x.pais, q.slice(0, 7) + (q.endsWith('Q1') ? '-01' : '-16')); if (t) s_ += loc * t; else falta = true; });
               ventasCop = falta ? 0 : Math.round(s_);
@@ -789,7 +796,7 @@
             const nom_p = Math.round((base_p * P_TRAB) / 100), emp_p = Math.round((base_p * P_EMP) / 100);
             const diez_p = Math.round((Math.max(util - com - nom_p, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedor y trabajadoras
             const resto_p = util - com - nom_p - emp_p - diez_p;
-            if (x.gasto || x.ventas_n || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
+            if (x.gasto || x.ventas_n || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
               gastos: g_p, utilidad_total: util, utilidad_final: ut_fin, proveedores: com, pct_trab: P_TRAB, nomina: nom_p, pct_emp: P_EMP, empresa: emp_p, pct_diezmo: P_DIEZ, diezmo: diez_p, pct_s1: S1, pct_s2: S2, socio1: Math.round((resto_p * S1) / 100), socio2: Math.round((resto_p * S2) / 100),
               rentabilidad: pauta_iva > 0 ? Math.round((util / pauta_iva) * 1000) / 10 : null, roas: x.gasto > 0 ? Math.round((ventasCop / (x.gasto * IVA)) * 100) / 100 : null,
               moneda, tasa, tasa_real, tasa_auto, tasa_manual: !!manual, tasa_quien: manual ? manual.quien : '', fecha_tasa: fCierre, colchon_tasa: colchonTasa(), ventas_local, pauta_local, gastos_local, utilidad_local, comision_local, utilidad_final_local: utilidad_local === null ? null : r2(utilidad_local - comision_local) });
@@ -803,7 +810,7 @@
           const resto = util_total - prov - nomina - empresa - diezmo;
           const detalle_gastos = gs.map((g) => (g.concepto || 'Gasto') + ' (' + (g.pais || 'General') + '): $' + Math.round(g.valor).toLocaleString('es-CO')).join('; ') + (diezmo > 0 ? '; Diezmo (' + P_DIEZ + '%): $' + diezmo.toLocaleString('es-CO') : '') + (trabajadores.length ? '; Nómina: ' + trabajadores.map((w) => w.nombre + ' $' + Math.round((base * w.valor) / 100).toLocaleString('es-CO')).join('; ') : '');
           tot.push({
-            periodo: p.periodo, tipo: p.tipo, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, datos_desde: datosDesde, parcial: p.desde < datosDesde,
+            periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, datos_desde: datosDesde, parcial: p.desde < datosDesde,
             ventas: Math.round(ventas), ventas_n: n, conversaciones: conv, pauta_iva: pauta, utilidad_paises: util_p, gastos: gasto_total, utilidad_total: util_total,
             pct_prov: P_PROV, proveedores: prov, pct_trab: P_TRAB, nomina, pct_emp: P_EMP, empresa, pct_diezmo: P_DIEZ, diezmo, pct_s1: S1, pct_s2: S2,
             socio1: Math.round((resto * S1) / 100), socio2: Math.round((resto * S2) / 100),

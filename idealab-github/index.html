@@ -96,8 +96,8 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <option value="7">Últimos 7 días</option>
           <option value="15">Últimos 15 días</option>
           <option value="30">Últimos 30 días</option>
-          <option value="quincena">Quincena actual</option>
           <option value="mes">Este mes</option>
+          <option value="mesant">Mes pasado</option>
           <option value="custom">Personalizado</option>
         </select>
         <label>Desde<input class="ag-in" type="date" id="f-desde" min="2024-01-01" max="2099-12-31"></label>
@@ -404,7 +404,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <p class="ag-msg" id="g-msg"></p>
       </div>
       <div class="ag-card" style="margin-top:14px">
-        <div class="ag-top"><div><h2>Pendiente de pago</h2><p class="ag-note">Todo lo que falta pagar. Ya se descuenta del cierre de la quincena de su fecha (1 al 15 → 1.ª, 16 al fin de mes → 2.ª). Al marcarla pagada, con su fecha de pago, pasa sola a «Pagos efectuados».</p></div></div>
+        <div class="ag-top"><div><h2>Pendiente de pago</h2><p class="ag-note">Todo lo que falta pagar. Ya se descuenta del cierre del mes de su fecha (desde diciembre de 2026 el cierre es mensual; lo de antes quedó en su quincena). Al marcarla pagada, con su fecha de pago, pasa sola a «Pagos efectuados».</p></div></div>
         <div class="f-res" id="f-res" data-source="facturas"></div>
         <div class="ag-scroll"><table class="ag-table" id="t-facturas" data-source="facturas" data-row-key="clave"></table></div>
         <p class="ag-empty" id="facturas-vacio" hidden>No hay nada pendiente de pago.</p>

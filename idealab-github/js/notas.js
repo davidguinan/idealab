@@ -139,7 +139,9 @@
   const fab = $('ntf-fab'), panel = $('ntf-panel'), app = $('nt-app');
   let vistaAct = 'inicio', abierta = LSg('idealab_ntf_abierta') === '1';
   const enLogin = () => { const l = $('ag-login'); return !!(l && !l.hidden); };
-  const dentro = (x, y, w, h) => [Math.min(Math.max(8, x), window.innerWidth - w - 8), Math.min(Math.max(8, y), window.innerHeight - h - 8)];
+  // Nunca debajo del menú lateral (antes el botón podía quedar escondido detrás y solo se veía el circulito del contador)
+  const minX = () => { const sd = document.querySelector('.ag-side'); const r = sd && sd.getBoundingClientRect(); return r && r.width > 0 && r.width < window.innerWidth * 0.5 && r.height > window.innerHeight * 0.5 ? Math.round(r.right) + 8 : 8; };
+  const dentro = (x, y, w, h) => [Math.min(Math.max(minX(), x), window.innerWidth - w - 8), Math.min(Math.max(8, y), window.innerHeight - h - 8)];
   const ponerPos = (el, k) => { try { const p = JSON.parse(LSg(k) || 'null'); if (p) { const r = el.getBoundingClientRect(); const [x, y] = dentro(p.x, p.y, r.width || 52, r.height || 52); Object.assign(el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' }); } } catch (e) {} };
   function sincronizar() {
     const ver = !enLogin() && window.idealabEnviar && vistaAct !== 'notas';

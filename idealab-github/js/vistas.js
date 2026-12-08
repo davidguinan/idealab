@@ -8,6 +8,11 @@
   const corto = new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  // Cierres: quincenales hasta noviembre de 2026 (quedan tal como se guardaron) y mensuales desde diciembre de 2026.
+  // El cierre de cada mes se revisa y guarda el día 1 del mes siguiente (el 1 de enero, diciembre completo).
+  const MENSUAL_DESDE = window.IDEALAB_MENSUAL_DESDE || '2026-12';
+  const periodoCierreDe = (f) => { const m = String(f).slice(0, 7); return m >= MENSUAL_DESDE ? m + '-M' : m + (Number(String(f).slice(8, 10)) <= 15 ? '-Q1' : '-Q2'); };
+  const nombrePeriodo = (id, conAnio) => { const m = String(id).slice(0, 7), mes = MESES_L[Number(m.slice(5, 7)) - 1] + (conAnio === false ? '' : ' ' + m.slice(0, 4)); return /-Q[12]$/.test(id) ? (id.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + mes : 'mes de ' + mes; };
   const fCorta = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
   const fLarga = (f) => (f ? Number(f.slice(8, 10)) + ' de ' + MESES_L[Number(f.slice(5, 7)) - 1] : '');
   const DINERO = ['gasto', 'gasto_iva', 'ventas_cop', 'ventas_total_cop', 'ganancia', 'costo_conv', 'presupuesto', 'ganancia_3d', 'ventas', 'pauta_iva', 'utilidad', 'comision', 'gastos', 'utilidad_total', 'utilidad_paises', 'proveedores', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2', 'valor', 'sin_atrib_cop', 'costo_compra'];
@@ -33,6 +38,7 @@
     if (k === 'ayer') return [sumar(HOY, -1), sumar(HOY, -1)];
     if (k === 'quincena') return [HOY.slice(0, 8) + (Number(HOY.slice(8)) <= 15 ? '01' : '16'), HOY];
     if (k === 'mes') return [HOY.slice(0, 8) + '01', HOY];
+    if (k === 'mesant') { const ini = sumar(HOY.slice(0, 8) + '01', -1).slice(0, 8) + '01'; return [ini, sumar(HOY.slice(0, 8) + '01', -1)]; }
     const n = Number(k) || 7;
     return [sumar(HOY, -(n - 1)), HOY];
   };
@@ -346,7 +352,7 @@
       },
     });
     const tr0 = pf.find((f) => f.moneda && f.moneda !== 'COP');
-    $('pais-nota').textContent = 'Del periodo elegido. La facturación en pesos usa la misma tasa del cierre que Contabilidad: una sola tasa por país y quincena (la puesta a mano o la de la pestaña Tasas rebajada ' + num.format(tr0 ? tr0.colchon_tasa : 0) + '% al cierre). La utilidad aquí es ventas − pauta con IVA; los gastos se restan en Contabilidad.';
+    $('pais-nota').textContent = 'Del periodo elegido. La facturación en pesos usa la misma tasa del cierre que Contabilidad: una sola tasa por país y periodo de cierre (mes desde diciembre de 2026) (la puesta a mano o la de la pestaña Tasas rebajada ' + num.format(tr0 ? tr0.colchon_tasa : 0) + '% al cierre). La utilidad aquí es ventas − pauta con IVA; los gastos se restan en Contabilidad.';
   }
 
   // ---------- Presupuesto diario editable ----------
@@ -1198,7 +1204,7 @@
     const num_ = 'CP-' + String(r.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + sinTilde(r.pais).replace(/[^a-z]/g, '').slice(0, 3).toUpperCase();
     const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
     const mesTxt = r.desde ? MESES_L[Number(r.desde.slice(5, 7)) - 1] + ' ' + r.desde.slice(0, 4) : '';
-    const periodoTxt = r.tipo === 'Mes' ? mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1) : (/Q1$/.test(r.periodo) ? '1.ª' : '2.ª') + ' quincena de ' + mesTxt;
+    const periodoTxt = r.tipo === 'Mes' || /-M$/.test(r.periodo) ? mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1) : (/Q1$/.test(r.periodo) ? '1.ª' : '2.ª') + ' quincena de ' + mesTxt;
     const estrellaPDF = (cx, cy, rad, color) => { const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? rad * 0.4 : rad; pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]); } doc.setFillColor(...color); const seg = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]); doc.lines(seg, pts[0][0], pts[0][1], [1, 1], 'F', true); };
     // Bandera vectorial del país (x, y, ancho)
     const banderaPDF = (x, y, w) => {
@@ -1752,7 +1758,7 @@
 
   // ---------- Facturas por pagar ----------
   // Aquí va todo lo que falta pagar: las facturas (pestaña Facturas) y los gastos anotados como pendientes.
-  // Al pagarlo pasa a «Gastos del periodo». Todo se descuenta en el cierre de la quincena de su fecha de creación.
+  // Al pagarlo pasa a «Gastos del periodo». Todo se descuenta en el cierre del periodo de su fecha de creación (quincena hasta nov 2026, mes desde dic 2026).
   let fFiltro = 'per', fPagando = null, perCont = null;
   const QUIENES = ['Empresa', 'Anthony Guiñan', 'Alejandra Acosta'];
   const pendientesTodos = () => {
@@ -1793,7 +1799,7 @@
         if (c === 'creada') { td.textContent = f.creada ? fCorta(f.creada) + ' ' + String(f.creada).slice(0, 4) : '—'; return true; }
         if (c === 'concepto') { td.textContent = f.concepto; if (f.nota) { const n = document.createElement('div'); n.className = 'f-nota'; n.textContent = f.nota; td.appendChild(n); } return true; }
         if (c === 'pagar_a') { td.textContent = f.pagar_a || '—'; return true; }
-        if (c === 'quincena') { const d = Number(String(f.creada).slice(8, 10)); td.textContent = f.creada ? (d <= 15 ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(f.creada.slice(5, 7)) - 1] : '—'; return true; }
+        if (c === 'quincena') { const n = f.creada ? nombrePeriodo(periodoCierreDe(f.creada), false) : '—'; td.textContent = n.charAt(0).toUpperCase() + n.slice(1); return true; }
         if (c === 'acc') {
           const w = document.createElement('div'); w.className = 'f-acc';
           const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = fPagando === f.clave ? 'Cancelar' : 'Marcar pagada'; b.addEventListener('click', () => { fPagando = fPagando === f.clave ? null : f.clave; dibujar(); }); w.appendChild(b);
@@ -1825,7 +1831,7 @@
           ok.disabled = true; ok.textContent = 'Guardando…';
           try {
             if (f.tipo === 'factura') {
-              // Pasa a Gastos (con su fecha de creación, para que siga en la misma quincena) y la factura queda marcada
+              // Pasa a Gastos (con su fecha de creación, para que siga en el mismo periodo de cierre) y la factura queda marcada
               await escribir('append_values', { range: 'Gastos!A1:J1', values: [[f.creada || i1.value, f.concepto, '', f.valor, i2.value, 'Factura pagada' + (f.pagar_a ? ' a ' + f.pagar_a : '') + (f.nota ? ' · ' + f.nota : ''), 'General', 'Pagado', i1.value, 'Arte']] });
               await escribir('update_values', { range: 'Facturas!E' + f.fila + ':G' + f.fila, values: [['Pagado', i1.value, i2.value]] });
               dash.refresh('facturas');
@@ -1906,8 +1912,8 @@
     const MT = dash.data('metas'), metas = MT.status === 'ok' ? MT.data : [];
     const metaDe = (per) => (metas.find((m) => m.periodo === per) || {}).valor || null;
     document.querySelectorAll('#meta-modo [data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === metaModo)));
-    // Socios por quincena (cierre guardado o cálculo de hoy) y su reparto por día según la utilidad de cada día
-    const quinc = tots.filter((t) => t.tipo === 'Quincena');
+    // Socios por periodo de cierre (quincenas hasta nov 2026, meses desde dic 2026; cierre guardado o cálculo de hoy) y su reparto por día según la utilidad de cada día
+    const quinc = tots.filter((t) => t.tipo === 'Quincena' || t.mensual);
     const D0 = dash.data('diario'), dia = D0.status === 'ok' ? D0.data.filter((r) => r.nivel === 'total') : [];
     const G0 = dash.data('gastos'), F0 = dash.data('facturas_cont'), gDia = {};
     [...(G0.status === 'ok' ? G0.data : []), ...(F0.status === 'ok' ? F0.data.map((f) => ({ fecha: f.creada, valor: f.valor })) : [])].forEach((g) => { if (g.fecha) gDia[g.fecha] = (gDia[g.fecha] || 0) + (g.valor || 0); });
@@ -2022,12 +2028,13 @@
   // ---------- Avances de proveedores ----------
   let avPer = null, avPais = null;
   const leerNum = (t) => { const s0 = String(t || '').trim().replace(/\s/g, ''); if (!s0) return null; let s1 = s0; if (s1.includes(',')) s1 = s1.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s1)) s1 = s1.replace(/\./g, ''); const n = Number(s1); return Number.isFinite(n) && n > 0 ? n : null; };
-  const quincenaDe = (f) => f.slice(0, 7) + (Number(f.slice(8, 10)) <= 15 ? '-Q1' : '-Q2');
+  // Periodo de cierre de una fecha: quincena hasta nov 2026, mes desde dic 2026
+  const quincenaDe = periodoCierreDe;
   function dibujarAvances(tots, filasLP, etq) {
     const A = dash.data('avances'), PA = dash.data('paises');
     const av = A.status === 'ok' ? A.data : [];
     const paisesL = PA.status === 'ok' ? [...new Map(PA.data.map((x) => [x.pais, x])).values()] : [];
-    const quin = tots.filter((t) => t.tipo === 'Quincena');
+    const quin = tots.filter((t) => t.tipo === 'Quincena' || t.mensual);
     const hoyQ = quincenaDe(HOY);
     if (!avPer || !quin.find((t) => t.periodo === avPer)) avPer = quin.find((t) => t.periodo === hoyQ) ? hoyQ : (quin[quin.length - 1] || {}).periodo;
     const sp = $('av-periodo'), opts = [...quin].reverse();
@@ -2125,9 +2132,12 @@
     const enProd = !!(window.idealabProducto && window.idealabProducto.efectivo() !== 'todos');
     // El periodo solo se elige en «Global»; Arte, Devo e Hilo usan ese mismo periodo
     sel.disabled = enProd; sel.title = enProd ? 'El periodo se elige en «Global»' : '';
-    const hoyQ = HOY.slice(0, 7) + (Number(HOY.slice(8)) <= 15 ? '-Q1' : '-Q2');
-    if (!periodoSel || (!enProd && !tots.find((t) => t.periodo === periodoSel))) periodoSel = tots.find((t) => t.periodo === hoyQ) ? hoyQ : (tots[tots.length - 1] || {}).periodo;
-    const etq = (t) => (t.tipo === 'Mes' ? 'Mes de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1]) + (t.completo ? '' : ' (en curso)');
+    // Periodo por defecto: el cierre en curso; pero si el anterior ya terminó y no se ha guardado (el día 1, el mes que se cierra), ese
+    const hoyQ = periodoCierreDe(HOY);
+    const tHoy = tots.find((t) => t.periodo === hoyQ), tAnt = tHoy ? tots.find((t) => t.periodo === periodoCierreDe(sumar(tHoy.desde, -1))) : null;
+    const porDef = tAnt && tAnt.completo && !tAnt.guardado ? tAnt.periodo : tHoy ? hoyQ : (tots[tots.length - 1] || {}).periodo;
+    if (!periodoSel || (!enProd && !tots.find((t) => t.periodo === periodoSel))) periodoSel = porDef;
+    const etq = (t) => (t.mensual ? MESES_L[Number(t.periodo.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase()) + ' ' + t.periodo.slice(0, 4) + ' · cierre mensual' : t.tipo === 'Mes' ? 'Mes de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1]) + (t.completo ? '' : ' (en curso)');
     const opts = [...tots].reverse();
     if (sel.options.length !== opts.length || sel.dataset.v !== opts.map((o) => o.periodo + o.completo).join()) { sel.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sel.dataset.v = opts.map((o) => o.periodo + o.completo).join(); }
     sel.value = periodoSel;
@@ -2135,8 +2145,8 @@
     if (!tg && enProd && periodoSel) {
       // El producto no tiene nada en ese periodo: se muestra en ceros (nunca las cifras de otra pestaña)
       const m = periodoSel.slice(0, 7), [y, mm] = m.split('-').map(Number), fin = String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0');
-      const ref = tots[0] || {}, q = periodoSel.slice(8);
-      tg = { nivel: 'total', clave: periodoSel, periodo: periodoSel, tipo: q ? 'Quincena' : 'Mes', desde: m + (q === 'Q2' ? '-16' : '-01'), hasta: m + '-' + (q === 'Q1' ? '15' : fin), completo: (m + '-' + (q === 'Q1' ? '15' : fin)) < HOY, ventas: 0, ventas_n: 0, pauta_iva: 0, gastos: 0, utilidad_total: 0, proveedores: 0, nomina: 0, empresa: 0, diezmo: 0, socio1: 0, socio2: 0, rentabilidad: null, roas: null, pct_prov: ref.pct_prov || 0, pct_trab: ref.pct_trab || 0, pct_emp: ref.pct_emp || 0, pct_diezmo: ref.pct_diezmo || 0, pct_s1: ref.pct_s1 || 0, pct_s2: ref.pct_s2 || 0 };
+      const ref = tots[0] || {}, q = /Q[12]$/.test(periodoSel) ? periodoSel.slice(8) : '';
+      tg = { nivel: 'total', clave: periodoSel, periodo: periodoSel, tipo: q ? 'Quincena' : 'Mes', mensual: !q && m >= MENSUAL_DESDE, desde: m + (q === 'Q2' ? '-16' : '-01'), hasta: m + '-' + (q === 'Q1' ? '15' : fin), completo: (m + '-' + (q === 'Q1' ? '15' : fin)) < HOY, ventas: 0, ventas_n: 0, pauta_iva: 0, gastos: 0, utilidad_total: 0, proveedores: 0, nomina: 0, empresa: 0, diezmo: 0, socio1: 0, socio2: 0, rentabilidad: null, roas: null, pct_prov: ref.pct_prov || 0, pct_trab: ref.pct_trab || 0, pct_emp: ref.pct_emp || 0, pct_diezmo: ref.pct_diezmo || 0, pct_s1: ref.pct_s1 || 0, pct_s2: ref.pct_s2 || 0 };
     }
     if (!tg) return;
     const LP = dash.data('liquidacion_paises');
@@ -2388,18 +2398,20 @@
     // ---------- Guardar el cierre (lo deja fijo: ya no cambia con porcentajes, tasas o datos nuevos) ----------
     const lg = $('liq-guardar'); lg.replaceChildren();
     const txtG = document.createElement('span');
-    if (tg.tipo === 'Mes') txtG.textContent = 'El mes se calcula con los datos de hoy; lo que se guarda y se paga son las quincenas.';
+    // Periodo que se guarda y se paga: la quincena hasta nov 2026; desde dic 2026, el mes completo (se cierra el día 1 del mes siguiente)
+    const esCierre = tg.tipo === 'Quincena' || !!tg.mensual, nomCierre = tg.mensual ? 'Este mes' : 'Esta quincena';
+    if (!esCierre) txtG.textContent = 'Mes anterior a diciembre de 2026: se muestra como la suma de sus dos quincenas; lo que se guardó y se pagó son las quincenas.';
     else if (tg.guardado) { txtG.innerHTML = ''; const okS = document.createElement('span'); okS.className = 'ok'; okS.textContent = '🔒 Cierre guardado y bloqueado'; txtG.append(okS, document.createTextNode(' · ' + (tg.registrado || '') + '. Así quedó y ya no cambia aunque cambien los porcentajes, las tasas o los datos.')); }
-    else if (tg.completo) txtG.textContent = 'Esta quincena ya terminó. Revísala (tasas, gastos, porcentajes) y guárdala para dejarla fija.';
-    else txtG.textContent = 'Quincena en curso: usa los porcentajes actuales de Configuración. Cuando termine, revísala y guárdala.';
+    else if (tg.completo) txtG.textContent = nomCierre + ' ya terminó. Revísalo (tasas, gastos, porcentajes) y guárdalo para dejarlo fijo.';
+    else txtG.textContent = (tg.mensual ? 'Mes en curso' : 'Quincena en curso') + ': usa los porcentajes actuales de Configuración. ' + (tg.mensual ? 'El día 1 del mes siguiente revísalo y guárdalo.' : 'Cuando termine, revísala y guárdala.');
     lg.appendChild(txtG);
     { const cz = window.idealabColchonTasa ? window.idealabColchonTasa() : 0; const sc = document.createElement('small'); sc.className = 'liq-colchon'; sc.textContent = ' Tasas: ' + (cz > 0 ? 'con colchón de ' + String(cz).replace('.', ',') + ' %' : 'reales, sin colchón') + ' (fila «Colchón tasa» de Config).'; lg.appendChild(sc); }
     // Un cierre guardado queda bloqueado (consultar quincenas pasadas nunca cambia sus montos) y solo se guarda desde «Global» → Global (todos los países).
     const esJuntosGlobal = prodEf === 'todos' && !paisCierre;
-    if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && !esJuntosGlobal) {
+    if (esCierre && tg.completo && !tg.guardado && !esJuntosGlobal) {
       const avG = document.createElement('small'); avG.textContent = ' Para guardar el cierre ve a la pestaña «Global» y «Global (todos los países)».'; lg.appendChild(avG);
     }
-    if (tg.tipo === 'Quincena' && tg.completo && !tg.guardado && esJuntosGlobal) {
+    if (esCierre && tg.completo && !tg.guardado && esJuntosGlobal) {
       const bG = document.createElement('button'); bG.type = 'button'; bG.className = 'ag-btn pri'; bG.textContent = 'Guardar este cierre';
       const msgG = document.createElement('small');
       bG.addEventListener('click', async () => {
@@ -2475,14 +2487,14 @@
         .on('mouseleave', ocultarTip);
     }
 
-    // Barras por quincena (desde el primer cierre guardado, o la última quincena con datos), con su valor encima
+    // Barras por periodo de cierre: quincenas hasta nov 2026 y meses desde dic 2026 (desde el primer cierre guardado), con su valor encima
     const hc = $('hist-chart');
     const C = dash.data('cierres');
-    const ci = C.status === 'ok' ? C.data.filter((c) => /-Q[12]$/.test(c.id)) : [];
+    const ci = C.status === 'ok' ? C.data.filter((c) => /-(Q[12]|M)$/.test(c.id)) : [];
     const primera = ci.length ? ci.map((c) => c.id).sort()[0] : null;
-    let quinc = tots.filter((x) => x.tipo === 'Quincena' && (!primera || x.periodo >= primera));
+    let quinc = tots.filter((x) => (x.tipo === 'Quincena' || x.mensual) && (!primera || x.periodo >= primera));
     if (!primera) quinc = quinc.slice(-4);
-    const hist = paisCierre ? quinc.map((x) => filasLP.find((r) => r.periodo === x.periodo && r.pais === paisCierre) || { ...vacia(paisCierre), periodo: x.periodo, tipo: 'Quincena', completo: x.completo }) : quinc;
+    const hist = paisCierre ? quinc.map((x) => filasLP.find((r) => r.periodo === x.periodo && r.pais === paisCierre) || { ...vacia(paisCierre), periodo: x.periodo, tipo: x.tipo, mensual: x.mensual, completo: x.completo }) : quinc;
     hc.replaceChildren();
     hc.dataset.source = paisCierre ? 'liquidacion_paises' : 'liquidacion';
     if (hist.length) {
@@ -2496,7 +2508,7 @@
       const svg = d3.select(hc).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
       svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
       svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
-      const etqQ = (k) => (k.endsWith('Q1') ? '1–15 ' : '16–fin ') + MESES[Number(k.slice(5, 7)) - 1];
+      const etqQ = (k) => (k.endsWith('-M') ? 'Mes ' + MESES[Number(k.slice(5, 7)) - 1] + ' ' + k.slice(2, 4) : (k.endsWith('Q1') ? '1–15 ' : '16–fin ') + MESES[Number(k.slice(5, 7)) - 1]);
       svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x0).tickFormat(etqQ).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
       svg.append('g').selectAll('text').data(datos).join('text').attr('x', (h) => x0(h.periodo) + x0.bandwidth() / 2).attr('y', H - 6).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('fill', tc('rgba(255,255,255,.5)')).text((h) => (h.guardado ? '✓ guardado' : h.completo ? 'sin guardar' : 'en curso'));
       const grp = svg.append('g').selectAll('g').data(datos).join('g').attr('transform', (h) => `translate(${x0(h.periodo)},0)`);
@@ -2509,9 +2521,9 @@
       grp.selectAll('text.vl').data((h) => SER.map(([k]) => ({ h, k, v: h[k] || 0 }))).join('text').attr('class', 'vl')
         .attr('x', (d) => x1(d.k) + x1.bandwidth() / 2).attr('y', (d) => y(Math.max(0, d.v)) - 5).attr('text-anchor', 'middle').attr('font-size', 10.5).attr('font-weight', 600).attr('fill', tc('rgba(255,255,255,.85)')).text((d) => corto.format(d.v));
     }
-    // Tabla de cierres guardados (solo quincenas; lo que realmente se pagó)
+    // Tabla de cierres guardados (quincenas hasta nov 2026 y meses desde dic 2026; lo que realmente se pagó)
     $('cierres-vacio').hidden = ci.length > 0 || C.status !== 'ok';
-    const nomQ = (id) => (id.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(id.slice(5, 7)) - 1] + ' ' + id.slice(0, 4);
+    const nomQ = (id) => { const n = nombrePeriodo(id); return n.charAt(0).toUpperCase() + n.slice(1); };
     tabla($('t-cierres'), [['id', 'Cierre'], ['ventas', 'Ventas', 'num'], ['pauta_iva', 'Pauta IVA', 'num'], ['gastos', 'Gastos', 'num'], ['utilidad_total', 'Utilidad', 'num'], ['proveedores', 'Proveedores', 'num'], ['nomina', 'Nómina', 'num'], ['empresa', 'Empresa', 'num'], ['diezmo', 'Diezmo', 'num'], ['socio1', 'Anthony', 'num'], ['socio2', 'Alejandra', 'num'], ['pcts', '% usados']], [...ci].sort((a, b) => b.id.localeCompare(a.id)), {
       key: 'id',
       celda: (td, c, f) => { if (c === 'id') { td.textContent = nomQ(f.id); return true; } if (c === 'pcts') { td.textContent = 'Nómina ' + num.format(f.pct_trab || 0) + '% · Empresa ' + num.format(f.pct_emp || 0) + '%' + (f.pct_diezmo ? ' · Diezmo ' + num.format(f.pct_diezmo) + '%' : ''); td.style.whiteSpace = 'nowrap'; return true; } return false; },

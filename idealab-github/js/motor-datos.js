@@ -412,7 +412,7 @@
   };
   const HOY_APP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
 
-  // ---- Pauta en vivo de las dos últimas quincenas (día por día, directo de Meta)
+  // ---- Pauta en vivo del periodo de cierre anterior y del actual (día por día, directo de Meta)
   // Meta ajusta el gasto de cada día después de que termina (unos pesos más por anuncio). Meta_diario guarda el número
   // del momento en que se copió, así que se queda un poco corto. Para que Contabilidad dé lo mismo que el Resumen y que
   // la factura de Meta, los días de la quincena anterior y de la actual se piden otra vez a Meta y reemplazan a Meta_diario.
@@ -422,7 +422,9 @@
     const hoy = HOY_APP();
     const ayer = new Date(Date.parse(hoy + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
     const [y, m, d] = hoy.split('-').map(Number);
-    const desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 16)).toISOString().slice(0, 10);
+    // Cierre mensual (desde dic 2026): hasta el día 15 se pide también el mes anterior completo (el 1 de enero, todo diciembre);
+    // desde el 16 basta el mes en curso. Así el cierre del mes queda con el gasto exacto de Meta.
+    const desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
     if (desde > ayer) return;
     vivoPidiendo = true;
     try {
