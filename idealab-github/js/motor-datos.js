@@ -424,7 +424,9 @@
     const [y, m, d] = hoy.split('-').map(Number);
     // Cierre mensual (desde dic 2026): hasta el día 15 se pide también el mes anterior completo (el 1 de enero, todo diciembre);
     // desde el 16 basta el mes en curso. Así el cierre del mes queda con el gasto exacto de Meta.
-    const desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+    // Los meses anteriores a dic 2026 (cierres por quincena) no se vuelven a pedir más atrás que antes, para no mover sus cifras.
+    let desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+    if (desde.slice(0, 7) < (window.IDEALAB_MENSUAL_DESDE || '2026-12')) desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 16)).toISOString().slice(0, 10);
     if (desde > ayer) return;
     vivoPidiendo = true;
     try {
