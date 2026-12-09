@@ -415,6 +415,33 @@
     } catch (e2) { avisar('pres-msg', textoError(e2), false); }
   };
 
+  // ---------- Apagar campaña desde la tabla ----------
+  // Igual que el presupuesto: botón con doble toque de confirmación; se aplica directo en Meta (acción «meta_apagar» del servidor).
+  const apagadas = {};
+  const celdaEstado = (td, f) => {
+    const off = apagadas[f.campana_id];
+    const v = document.createElement('span'); v.textContent = off ? 'PAUSED' : f.estado_meta || '—'; td.appendChild(v);
+    td.className = f.activa && !off ? 'e-act' : 'e-pau';
+    if (!f.activa || off || !f.campana_id) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x ag-edit ag-apagar'; b.textContent = 'Apagar'; b.title = 'Apagar (pausar) la campaña en Meta';
+    b.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      if (b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = '¿Apagar? Toca otra vez'; setTimeout(() => { if (!b.disabled) { b.dataset.seguro = ''; b.textContent = 'Apagar'; } }, 5000); return; }
+      b.disabled = true; b.textContent = 'Apagando…';
+      try {
+        await window.idealabEnviar({ accion: 'meta_apagar', nivel: 'campana', id: String(f.campana_id), cuenta: f.cuenta || '', nombre: f.nombre || '' });
+        apagadas[f.campana_id] = true;
+        avisar('pres-msg', 'Campaña ' + f.nombre + ' apagada en Meta.', true);
+        dash.refresh('meta_campanas');
+        dibujar();
+      } catch (e) {
+        avisar('pres-msg', 'No se pudo apagar ' + f.nombre + ': ' + String(e.message || e).replace(/^Meta:\s*/, 'Meta dice: '), false);
+        b.disabled = false; b.dataset.seguro = ''; b.textContent = 'Apagar';
+      }
+    });
+    td.appendChild(b);
+  };
+
   // ---------- Ventas por hora del día ----------
   const HORAS = [...Array(24).keys()];
   const fHora = (h) => String(h).padStart(2, '0') + ':00';
@@ -686,7 +713,7 @@
       celda: (td, c, f) => {
         if (c === 'recomendacion') { td.appendChild(pill(f.recomendacion)); return true; }
         if (c === 'nombre') { const b = document.createElement('button'); b.className = 'ag-x'; b.type = 'button'; b.textContent = (abierta === f.clave ? '▾ ' : '▸ ') + f.nombre; b.addEventListener('click', () => { abierta = abierta === f.clave ? null : f.clave; horasCamp = abierta ? f.campana_id : ''; dibujar(); }); td.appendChild(b); return true; }
-        if (c === 'estado_meta') { td.textContent = f.estado_meta || '—'; td.className = f.activa ? 'e-act' : 'e-pau'; return true; }
+        if (c === 'estado_meta') { celdaEstado(td, f); return true; }
         if (c === 'ventas_total_local') { td.textContent = textoLocal(f); return true; }
         if (c === 'presupuesto') { celdaPresupuesto(td, f); return true; }
         return false;
