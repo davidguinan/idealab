@@ -488,6 +488,8 @@
     loader: (id, o) => { loaders[id] = o; },
     calc: (id, o) => { calcs[id] = o; },
     data: (id) => { const s = estado[id] || { status: 'loading', data: [] }; return { status: s.status, data: s.data || [], rows: s.data || [], columns: s.columns || [], message: s.message, refreshing: !!s.refreshing, meta: [] }; },
+    // Datos sin el filtro de producto (Creativos los separa por su cuenta: ART / DEVO / HILO en el nombre de la campaña)
+    crudo: (id) => (crudo[id] && Array.isArray(crudo[id].data) ? crudo[id].data : []),
     onData: (fn) => { oyentes.push(fn); try { fn(); } catch (e) { console.error(e); } },
     params: () => ({ ...params }),
     setParams: (p) => { params = { ...params, ...p }; clearTimeout(window.dash._t); window.dash._t = setTimeout(cargarRango, 250); avisar(); },

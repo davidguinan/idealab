@@ -1354,9 +1354,30 @@
     return { test: Math.max(0, test), esc: Math.max(0, esc), total: crDif(p.inicio, p.fin || HOY) + 1, activo: !p.fin, finT };
   };
   const crResultado = (p) => (p.fin ? (p.escala ? 'Escaló y se apagó' : 'Murió en testeo') : p.escala ? 'Escalado' : 'En testeo');
+  // Lo que está pautando HOY en Meta (anuncios activos o con gasto hoy). Meta_diario solo trae días cerrados,
+  // así que sin esto un creativo que arrancó hoy saldría «Sin publicar» hasta mañana.
+  // El producto sale del nombre de la campaña (ART / DEVO / HILO) y el código, del nombre del anuncio (VD_5 = VD5).
+  const CR_TOKEN = { arte: /^ART(E)?$/, peque: /^DEVO$/, hilo: /^(HILO|BORDA)$/ };
+  const crVivoHoy = () => {
+    const out = {}, fuente = (id) => (dash.crudo ? dash.crudo(id) : dash.data(id).data) || [];
+    const pon = (campana, anuncio, gasto) => {
+      const partes = String(campana || '').toUpperCase().split(/[_\s]+/).filter(Boolean);
+      const prod = Object.keys(CR_TOKEN).find((k) => partes.some((t) => CR_TOKEN[k].test(t)));
+      const cod = String(anuncio || '').toUpperCase().replace(/[\s_-]+/g, '').match(/^(IMG|VD)\d+/);
+      if (!prod || !cod) return;
+      const k = prod + '|' + cod[0], v = out[k] || (out[k] = { paises: [], escala: false, gasto: 0 });
+      if (partes[0] && !v.paises.includes(partes[0])) v.paises.push(partes[0]);
+      if (partes.includes('ESC')) v.escala = true;
+      v.gasto += Number(gasto) || 0;
+    };
+    fuente('meta_creativos').forEach((a) => { if (a.estado === 'ACTIVE') pon(a.campana, a.anuncio, 0); });
+    fuente('meta_hoy').forEach((r) => { if ((Number(r.gasto) || 0) > 0) pon(r.campana, r.anuncio, r.gasto); });
+    return out;
+  };
   const crEstado = (c) => {
     const ps = c.paises || [];
     const rd = c.rendimiento;
+    if (!ps.length && c.vivo && !(rd && rd.pautando)) return c.vivo.escala || (rd && rd.escalado) ? 'Escalado' : 'En testeo';
     if (!ps.length && rd) return rd.escalado ? (rd.pautando ? 'Escalado' : 'Escaló y se apagó') : rd.pautando ? 'En testeo' : 'Murió en testeo';
     if (!ps.length) return c.estadoHoja === 'Subiendo' && !c.enlace ? 'Subiendo' : 'Sin publicar';
     if (ps.some((p) => p.escala && !p.fin)) return 'Escalado';
@@ -1544,7 +1565,8 @@
       grid.appendChild(e); return;
     }
     if (C.status !== 'ok') { grid.replaceChildren(); const e = document.createElement('span'); e.className = 'dash-skeleton'; e.textContent = 'Cargando creativos…'; grid.appendChild(e); return; }
-    const todos = C.data.map((c) => ({ ...c, estado: crEstado(c) }));
+    const vivoHoy = crVivoHoy(), prVivo = window.idealabCreativos ? window.idealabCreativos.producto() : 'arte';
+    const todos = C.data.map((c) => { const x = { ...c, vivo: vivoHoy[(c.producto || prVivo) + '|' + c.codigo] || null }; x.estado = crEstado(x); return x; });
     { const prH = window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'; try { dibujarHistoricoCr(todos, prH); } catch (e) { console.error('histórico', e); } if (prH === 'todos') return; }
     const meta = window.idealabCrMeta || {};
     nx.replaceChildren();
@@ -1646,7 +1668,10 @@
         const h = document.createElement('div'); h.className = 'cr-rend-h'; h.textContent = 'Según las campañas';
         if (rd) { const n = document.createElement('span'); n.className = 'cr-niv n-' + rd.nivel.replace(/\s/g, ''); n.textContent = rd.nivel; h.appendChild(n); }
         w.appendChild(h);
-        if (!rd) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = 'Aún no se ha pautado en ninguna campaña.'; w.appendChild(e); }
+        // Países donde pauta hoy y que Meta_diario aún no cuenta (el día no ha cerrado)
+        const vivoNuevo = c.vivo ? c.vivo.paises.filter((p) => !(rd && rd.paises.some((x) => x.pautando && String(x.pais).toUpperCase().startsWith(p.slice(0, 3))))) : [];
+        if (vivoNuevo.length) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = '🟢 Pautando hoy en ' + vivoNuevo.join(', ') + (c.vivo.gasto && !esTrab ? ' · gasto de hoy ' + cop.format(c.vivo.gasto) : '') + '. Sus ventas y ROAS salen aquí mañana, cuando Meta cierre el día.'; w.appendChild(e); }
+        if (!rd && !vivoNuevo.length) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = 'Aún no se ha pautado en ninguna campaña.'; w.appendChild(e); }
         else {
           const fd = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
           rd.paises.forEach((x) => {
