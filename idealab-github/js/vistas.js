@@ -1673,7 +1673,7 @@
         // Países donde pauta hoy y que Meta_diario aún no cuenta (el día no ha cerrado)
         const vivoNuevo = c.vivo ? c.vivo.paises.filter((p) => !(rd && rd.paises.some((x) => x.pautando && String(x.pais).toUpperCase().startsWith(p.slice(0, 3))))) : [];
         if (vivoNuevo.length) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = '🟢 Pautando hoy en ' + vivoNuevo.join(', ') + (c.vivo.gasto && !esTrab ? ' · gasto de hoy ' + cop.format(c.vivo.gasto) : '') + '. Sus ventas y ROAS salen aquí mañana, cuando Meta cierre el día.'; w.appendChild(e); }
-        if (!rd && !vivoNuevo.length) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = 'Aún no se ha pautado en ninguna campaña.'; w.appendChild(e); }
+        if (!rd) { if (!vivoNuevo.length) { const e = document.createElement('p'); e.className = 'cr-rend-m'; e.textContent = 'Aún no se ha pautado en ninguna campaña.'; w.appendChild(e); } }
         else {
           const fd = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
           rd.paises.forEach((x) => {
