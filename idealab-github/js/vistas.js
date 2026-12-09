@@ -420,7 +420,7 @@
   const apagadas = {};
   const celdaEstado = (td, f) => {
     const off = apagadas[f.campana_id];
-    const v = document.createElement('span'); v.textContent = off ? 'PAUSED' : f.estado_meta || '—'; td.appendChild(v);
+    const v = document.createElement('span'); v.textContent = off ? 'Pausada' : f.estado_meta || '—'; td.appendChild(v);
     td.className = f.activa && !off ? 'e-act' : 'e-pau';
     if (!f.activa || off || !f.campana_id) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x ag-edit ag-apagar'; b.textContent = 'Apagar'; b.title = 'Apagar (pausar) la campaña en Meta';
