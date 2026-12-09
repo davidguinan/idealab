@@ -159,20 +159,30 @@
     description: 'La pestaña Productos como filas: producto, palabra de sus campañas, país, hoja de ventas, prefijo de campañas y moneda.',
     fn: ({ answer }) => ({ columns: ['producto', 'palabra', 'pais', 'hoja', 'prefijo', 'moneda'], rows: leerPaises(answer) }),
   });
+  // País, moneda y producto salen del NOMBRE de la pestaña (ej. COL_BORDA = Hilo de Colombia), sin importar su orden;
+  // las columnas se buscan por encabezado. Igual que ventas_ en el servidor (Código.gs).
+  const PAIS_PESTANA = { ARG: ['Argentina', 'ARS'], COL: ['Colombia', 'COP'], CHI: ['Chile', 'CLP'], CHL: ['Chile', 'CLP'], MXN: ['México', 'MXN'], MEX: ['México', 'MXN'], VZLA: ['Venezuela', 'VES'], VEN: ['Venezuela', 'VES'], ESP: ['España', 'EUR'] };
+  const PROD_PESTANA = { ARTE: 'ArteTerapia', DEVO: 'Devocional mujeres', HILO: 'Hilo', BORDA: 'Hilo', PEQUE: 'Devocional niños' };
+  const infoPestana = (nombre) => {
+    const m = String(nombre || '').trim().toUpperCase().match(/^([A-Z]+)[_ -]+([A-Z]+)$/);
+    if (!m || !PAIS_PESTANA[m[1]] || !PROD_PESTANA[m[2]]) return null;
+    return { pais: PAIS_PESTANA[m[1]][0], moneda: PAIS_PESTANA[m[1]][1], producto: PROD_PESTANA[m[2]] };
+  };
   dash.loader('ventas', {
-    description: 'Lee la pestaña Productos y luego, de cada hoja de ventas que nombra (archivo VEN 2026), las columnas FECHA, PAGO DEPURADO y AD ID: una fila por venta.',
+    description: 'Lee cada pestaña del archivo VEN 2026 cuyo nombre es PAIS_PRODUCTO (ej. COL_ARTE, CHI_BORDA): país y producto salen del nombre de la pestaña; de cada una toma por encabezado FECHA, PAGO DEPURADO y AD ID: una fila por venta.',
     fn: async ({ answer, call }) => {
       const ID = '1LV6ubaW7XlUn79u7Zu6uD4DjVOiI-IymxKAWokwBNjY';
       const meta = comoObjeto(await call('get_spreadsheet', { spreadsheetId: ID, fields: ['sheets.properties.title'] }));
-      const existentes = new Set(((meta && meta.sheets) || []).map((s) => s.properties && s.properties.title));
-      const config = leerPaises(answer).filter((p) => p.hoja && existentes.has(p.hoja));
+      const titulos = ((meta && meta.sheets) || []).map((s) => s.properties && s.properties.title).filter(Boolean);
+      const porProductos = Object.fromEntries(leerPaises(answer).filter((p) => p.hoja).map((p) => [p.hoja, p]));
+      const config = titulos.map((t) => ({ hoja: t, ...(infoPestana(t) || porProductos[t] || {}) })).filter((p) => p.pais);
       const cols = ['hoja', 'fila', 'producto', 'pais', 'moneda', 'fecha', 'valor_local', 'ad_id'];
       if (!config.length) return { columns: cols, rows: [] };
       const ref = (h) => "'" + h.replace(/'/g, "''") + "'";
       const a = comoObjeto(await call('get_spreadsheet', {
         spreadsheetId: ID, includeGridData: true,
-        ranges: config.flatMap((p) => ['C', 'E', 'G'].map((c) => ref(p.hoja) + '!' + c + '2:' + c)),
-        fields: ['sheets.properties.title', 'sheets.data.startRow', 'sheets.data.startColumn', 'sheets.data.rowData.values.formattedValue'],
+        ranges: config.map((p) => ref(p.hoja) + '!A1:Z'),
+        fields: ['sheets.properties.title', 'sheets.data.rowData.values.formattedValue'],
       }));
       if (a && a.error) throw new Error(a.error.message || String(a.error));
       const porHoja = Object.fromEntries(config.map((p) => [p.hoja, p]));
@@ -181,20 +191,14 @@
         const titulo = hoja.properties && hoja.properties.title;
         const info = porHoja[titulo];
         if (!info) return;
-        const porFila = {};
-        (hoja.data || []).forEach((bloque) => {
-          const col = { 2: 'fecha', 4: 'valor', 6: 'ad' }[bloque.startColumn || 0];
-          if (!col) return;
-          (bloque.rowData || []).forEach((r, i) => {
-            const fila = (bloque.startRow || 0) + i + 1;
-            const v = r && r.values && r.values[0] && r.values[0].formattedValue;
-            (porFila[fila] = porFila[fila] || {})[col] = v;
-          });
-        });
-        Object.keys(porFila).forEach((k) => {
-          const c = porFila[k];
-          const ad = String(c.ad || '').replace(/\D/g, '');
-          filas.push({ hoja: titulo, fila: Number(k), producto: info.producto, pais: info.pais, moneda: info.moneda, fecha: leerFecha(c.fecha), valor_local: leerValor(c.valor), ad_id: ad.length >= 10 ? ad : '' });
+        const filasH = ((hoja.data && hoja.data[0] && hoja.data[0].rowData) || []).map((r) => ((r && r.values) || []).map((x) => (x && x.formattedValue) || ''));
+        const enc = (filasH[0] || []).map((x) => String(x).trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+        const col = (ops, def) => { for (const o of ops) { const k = enc.indexOf(o); if (k >= 0) return k; } return def; };
+        const cF = col(['FECHA'], 2), cV = col(['PAGO DEPURADO', 'VALOR', 'PAGO'], 4), cA = col(['AD ID', 'AD_ID', 'ADID'], 6);
+        filasH.slice(1).forEach((r, k) => {
+          if (!String(r[cF] || '').trim() && !String(r[cV] || '').trim()) return;
+          const ad = String(r[cA] || '').replace(/\D/g, '');
+          filas.push({ hoja: titulo, fila: k + 2, producto: info.producto, pais: info.pais, moneda: String(info.moneda || '').toUpperCase(), fecha: leerFecha(r[cF]), valor_local: leerValor(r[cV]), ad_id: ad.length >= 10 ? ad : '' });
         });
       });
       return { columns: cols, rows: filas };

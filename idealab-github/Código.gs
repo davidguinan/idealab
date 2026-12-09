@@ -106,18 +106,51 @@ function datos_(desde, hasta) {
   };
 }
 
+// País, moneda y producto salen del NOMBRE de cada pestaña de VEN 2026 (ej. COL_BORDA = Hilo de Colombia),
+// sin importar el orden de las pestañas ni lo que diga la pestaña Productos. Las columnas se buscan por su
+// encabezado (FECHA, PAGO DEPURADO, AD ID, NUMERO, NOMBRE), así que tampoco importa si se mueven.
+const PAIS_PESTANA = {
+  ARG: ['Argentina', 'ARS'], COL: ['Colombia', 'COP'], CHI: ['Chile', 'CLP'], CHL: ['Chile', 'CLP'],
+  MXN: ['México', 'MXN'], MEX: ['México', 'MXN'], VZLA: ['Venezuela', 'VES'], VEN: ['Venezuela', 'VES'], ESP: ['España', 'EUR'],
+};
+const PROD_PESTANA = { ARTE: 'ArteTerapia', DEVO: 'Devocional mujeres', HILO: 'Hilo', BORDA: 'Hilo', PEQUE: 'Devocional niños' };
+
+function infoPestana_(nombre) {
+  const m = String(nombre || '').trim().toUpperCase().match(/^([A-Z]+)[_ -]+([A-Z]+)$/);
+  if (!m || !PAIS_PESTANA[m[1]] || !PROD_PESTANA[m[2]]) return null;
+  return { pais: PAIS_PESTANA[m[1]][0], moneda: PAIS_PESTANA[m[1]][1], producto: PROD_PESTANA[m[2]] };
+}
+
+function colVentas_(encabezado) {
+  const n = encabezado.map((x) => String(x || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const buscar = (opciones, defecto) => { for (const o of opciones) { const i = n.indexOf(o); if (i >= 0) return i; } return defecto; };
+  return {
+    fecha: buscar(['FECHA'], 2), valor: buscar(['PAGO DEPURADO', 'VALOR', 'PAGO'], 4), ad: buscar(['AD ID', 'AD_ID', 'ADID'], 6),
+    numero: buscar(['NUMERO', 'TELEFONO'], 3), nombre: buscar(['NOMBRE'], 1),
+  };
+}
+
 function ventas_(productos) {
   const libro = SpreadsheetApp.openById(VENTAS_ID);
+  // Respaldo: una pestaña con nombre libre (que no siga PAIS_PRODUCTO) solo se lee si la pestaña Productos la nombra.
+  const porProductos = {};
+  (productos || []).slice(1).forEach((p) => { const [producto, , pais, hojaN, , moneda] = p; if (hojaN) porProductos[String(hojaN).trim()] = { producto, pais, moneda: String(moneda).toUpperCase() }; });
   const filas = [];
-  productos.slice(1).forEach((p) => {
-    const [producto, , pais, hojaN, , moneda] = p;
-    if (!hojaN) return;
-    const h = libro.getSheetByName(hojaN);
-    if (!h) return;
-    const ult = h.getLastRow();
-    if (ult < 2) return;
-    const v = h.getRange(2, 3, ult - 1, 5).getDisplayValues(); // C..G
-    v.forEach((r) => filas.push({ hoja: hojaN, producto, pais, moneda: String(moneda).toUpperCase(), fecha: r[0], valor: r[2], ad_id: String(r[4]).replace(/\D/g, '') }));
+  libro.getSheets().forEach((h) => {
+    const hojaN = h.getName();
+    const info = infoPestana_(hojaN) || porProductos[hojaN.trim()];
+    if (!info) return;
+    const conf = porProductos[hojaN.trim()];
+    if (conf && infoPestana_(hojaN) && (conf.pais !== info.pais || String(conf.producto).toLowerCase().slice(0, 4) !== String(info.producto).toLowerCase().slice(0, 4)))
+      aviso_('Productos', 'la fila de ' + hojaN + ' dice ' + conf.producto + ' / ' + conf.pais + ', pero por el nombre de la pestaña se toma ' + info.producto + ' / ' + info.pais);
+    const ult = h.getLastRow(), ultC = h.getLastColumn();
+    if (ult < 2 || ultC < 1) return;
+    const todo = h.getRange(1, 1, ult, ultC).getDisplayValues();
+    const c = colVentas_(todo[0]);
+    todo.slice(1).forEach((r, i) => {
+      if (!String(r[c.fecha] || '').trim() && !String(r[c.valor] || '').trim()) return;
+      filas.push({ hoja: hojaN, fila: i + 2, producto: info.producto, pais: info.pais, moneda: info.moneda, fecha: r[c.fecha], valor: r[c.valor], ad_id: String(r[c.ad] || '').replace(/\D/g, ''), numero: r[c.numero] || '', nombre: r[c.nombre] || '' });
+    });
   });
   return filas;
 }
