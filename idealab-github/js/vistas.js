@@ -1478,6 +1478,8 @@
     };
     (c.paises || []).forEach((p) => pon(p.pais, p.inicio, p.fin, !p.fin));
     ((c.rendimiento && c.rendimiento.paises) || []).forEach((p) => pon(p.pais, p.inicio, p.ultimo || '', !!p.pautando));
+    // Lo que arrancó hoy en Meta y Meta_diario aún no cuenta
+    ((c.vivo && c.vivo.paises) || []).forEach((p) => { if (!Object.keys(m).some((k) => k.toUpperCase().startsWith(p.slice(0, 3)))) pon(p, HOY, '', true); });
     Object.values(m).forEach((x) => { x.fin = x.sigue ? '' : x.fins.sort().slice(-1)[0] || ''; });
     return m;
   };
