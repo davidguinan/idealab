@@ -1312,8 +1312,8 @@
     y += 10;
     const filas = [];
     if (conUtil) filas.push(['Utilidad del país', 'ventas menos gastos del país y pauta de Meta con IVA', local ? fLocal(r.utilidad_local, r.moneda) : cop.format(r.utilidad), local ? cop.format(r.utilidad) : '']);
-    filas.push(['Porcentaje del proveedor', conUtil ? 'sobre la utilidad del país' : 'acordado sobre la utilidad de tu país', num.format(r.pct_prov) + ' %', local ? num.format(r.pct_prov) + ' %' : '']);
-    filas.push(['Comisión del periodo', 'lo que te corresponde', local ? fLocal(comLoc, r.moneda) : cop.format(comCop), local ? cop.format(comCop) : '']);
+    filas.push(['Tu porcentaje', 'lo que te corresponde', num.format(r.pct_prov) + ' %', local ? num.format(r.pct_prov) + ' %' : '']);
+    filas.push(['Tu ' + num.format(r.pct_prov) + ' % dio', 'lo que se te paga en este periodo', local ? fLocal(comLoc, r.moneda) : cop.format(comCop), local ? cop.format(comCop) : '']);
     filas.forEach((f, i) => {
       if (i % 2 === 1) { doc.setFillColor(...SOFT); doc.rect(M, y, W - 2 * M, 14, 'F'); }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[0]), cx[0] + 5, y + 6.2);
@@ -1342,10 +1342,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text(txtPDF('¡Gracias por ser parte de IdeaLab!'), M + 22, y + 10.5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...MUTED); doc.text(txtPDF('Para nosotros eres importante.'), M + 22, y + 17.5);
 
-    // Firmas y pie
-    y += 46;
-    doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y, M + 70, y); doc.line(W - M - 70, y, W - M, y);
-    doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('Entrega · IdeaLab', M, y + 5); doc.text(txtPDF('Recibe · ' + (quienRecibe ? quienRecibe + ' (proveedor de ' + r.pais + ')' : 'Proveedor de ' + r.pais)), W - M, y + 5, { align: 'right' });
+    // Pie (sin firmas: el comprobante es digital)
     fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 294, W / 3 + 0.2, 3, 'F'); });
     doc.setFillColor(...SOFT); doc.rect(0, 279, W, 15, 'F');
     doc.setFontSize(8); doc.setTextColor(...MUTED);
@@ -2375,8 +2372,7 @@
       // En la app se ve el cierre completo del país (el PDF para el proveedor sigue mostrando solo lo que le corresponde)
       // Mismo orden que el cierre a mano: ventas exactas del Excel → tasa → gastos del país → pauta con IVA → utilidad → proveedor → utilidad final
       const lineaTxt = (lb, v1, v2) => { const l = document.createElement('div'); l.className = 'rc-ln'; const a = document.createElement('span'); a.className = 'rc-lb'; a.textContent = lb; const b = document.createElement('span'); b.className = 'rc-v'; const x1 = document.createElement('b'); x1.textContent = v1; b.appendChild(x1); if (v2) { const x2 = document.createElement('em'); x2.textContent = v2; b.appendChild(x2); } l.append(a, b); d.appendChild(l); return l; };
-      lineaDoble('Ventas del periodo · ' + num.format(r.ventas_n || 0) + (r.ventas_n === 1 ? ' venta' : ' ventas'), cop.format(r.ventas), fLocal(r.ventas_local, r.moneda), 'ventas');
-      if (r.sobrante_local) lineaTxt('Incluye sobrante sin registro de venta', fLocal(r.sobrante_local, r.moneda), local && r.tasa ? '≈ ' + cop.format(Math.round(r.sobrante_local * r.tasa)) : '');
+      lineaTxt('Su porcentaje', num.format(r.pct_prov) + ' %');
       if (local) {
         const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
         // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre)
@@ -2401,13 +2397,7 @@
         form.append(inp, ok, auto, prev, msg); ed.append(btn, form); d.appendChild(ed);
         if (r.tasa_manual) lt.querySelector('.rc-v b').insertAdjacentText('beforeend', ' ✏️');
       }
-      lineaDoble('− Gastos del país', cop.format(r.gastos || 0), fLocal(r.gastos_local || 0, r.moneda), 'gastos');
-      lineaDoble('− Pauta Meta con IVA', cop.format(r.pauta_iva), fLocal(r.pauta_local, r.moneda), 'pauta_iva');
-      lineaDoble('= Utilidad del país', cop.format(r.utilidad), fLocal(r.utilidad_local, r.moneda), 'utilidad');
-      d.lastChild.classList.add('rc-fuerte'); d.lastChild.querySelector('.rc-v b').className = r.utilidad >= 0 ? 'ag-pos' : 'ag-neg';
-      lineaDoble('− Proveedor (' + num.format(r.pct_prov) + '%)', cop.format(r.comision), fLocal(r.comision_local, r.moneda), 'comision');
-      lineaDoble('= Utilidad final del país', cop.format(r.utilidad_final), fLocal(r.utilidad_final_local, r.moneda), 'utilidad_final');
-      d.lastChild.classList.add('rc-fuerte'); d.lastChild.querySelector('.rc-v b').className = r.utilidad_final >= 0 ? 'ag-pos' : 'ag-neg';
+      lineaDoble('Su ' + num.format(r.pct_prov) + ' % dio', cop.format(r.comision), fLocal(r.comision_local, r.moneda), 'comision');
       // Descuadre: lo que faltó al cruzar cuentas se le descuenta de la comisión (solo se ve aquí, no en su PDF)
       const cn = comisionNeta(r);
       if (cn.desc.n) {
@@ -2415,7 +2405,7 @@
         d.lastChild.querySelector('.rc-v b').className = 'ag-neg';
       }
       const tot = document.createElement('div'); tot.className = 'rc-tot';
-      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor' + (cn.desc.n ? ' (comisión ya descontada)' : '');
+      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor' + (cn.desc.n ? ' (ya con el descuadre)' : '');
       const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(cn.local, r.moneda) : cop.format(cn.cop);
       tot.append(tl, tv);
       if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(cn.cop); tot.appendChild(te); }
