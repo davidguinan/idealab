@@ -1275,7 +1275,6 @@
     const mon = local ? r.moneda : 'COP', valor = local ? comLoc : comCop;
     const totalTxt = '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: mon === 'COP' || mon === 'CLP' ? 0 : 2 }).format(valor || 0) + ' ' + mon;
     const nombreP = quienRecibe || 'Proveedor de ' + r.pais;
-    const rolP = quienRecibe && /a$/i.test(sinTilde(quienRecibe.split(/\s+/)[0])) ? 'Proveedora de cuentas' : 'Proveedor de cuentas';
     const t = (s, x, y, o) => doc.text(txtPDF(s), x, y, o);
     const fuente = (peso, tam, color) => { doc.setFont(F, peso); doc.setFontSize(tam); doc.setTextColor(...color); };
 
@@ -1293,7 +1292,6 @@
     fuente('normal', 8, MUTED); t('Proveedor', M, 57);
     fuente('bold', 16, INK); t(nombreP, M, 64.6);
     fuente('bold', 10.5, INK); t(r.pais, R, 65, { align: 'right' });
-    fuente('normal', 8, MUTED); t(rolP, M, 72);
     doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.line(M, 80.5, R, 80.5);
 
     // Período y porcentaje
