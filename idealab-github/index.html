@@ -333,7 +333,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <p class="prod-aviso" id="liq-prod-aviso"></p>
       </div>
       <div style="margin-top:14px;min-width:0">
-        <div class="ag-card">
+        <div class="ag-card solo-juntos">
           <h2>Reparto</h2>
           <p class="ag-note" id="rep-nota">Porcentajes de la pestaña Config.</p>
           <div class="ag-split" id="reparto" data-source="liquidacion"></div>
@@ -350,7 +350,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
             <span class="ag-msg" id="meta-msg"></span>
           </div>
         </div>
-        <div class="ag-card" style="margin-top:14px">
+        <div class="ag-card solo-juntos" style="margin-top:14px">
           <h2>Por país</h2>
           <p class="ag-note">Ventas = las de la pestaña del país en el Excel. Utilidad del país = ventas − gastos del país − pauta con IVA. Comisión del proveedor = su % de esa utilidad (si es positiva). En pesos y en la moneda del país, con la tasa del cierre (la real del último día de la quincena, o la que pongas a mano con «Cambiar tasa» antes de guardar).</p>
           <div class="ag-scroll"><table class="ag-table" id="t-liq-paises" data-source="liquidacion_paises" data-row-key="clave"></table></div>
@@ -380,7 +380,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <div class="ag-scroll"><table class="ag-table" id="t-avances" data-source="avances" data-row-key="id"></table></div>
         <p class="ag-empty" id="avances-vacio" hidden>No hay avances registrados para este cierre.</p>
       </div>
-      <div class="ag-card" style="margin-top:14px">
+      <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Agregar factura</h2>
         <p class="ag-note">Toda factura o gasto aparte de la pauta de Meta (bots, IA, herramientas y otros) se anota aquí una sola vez. Si se paga ya, va a «Pagos efectuados»; si no, a «Pendiente de pago». Una vez guardada solo se puede marcar como pagada o eliminar.</p>
         <div class="ag-form">
@@ -403,20 +403,20 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         </div>
         <p class="ag-msg" id="g-msg"></p>
       </div>
-      <div class="ag-card" style="margin-top:14px">
+      <div class="ag-card solo-juntos" style="margin-top:14px">
         <div class="ag-top"><div><h2>Pendiente de pago</h2><p class="ag-note">Todo lo que falta pagar. Ya se descuenta del cierre del mes de su fecha (desde diciembre de 2026 el cierre es mensual; lo de antes quedó en su quincena). Al marcarla pagada, con su fecha de pago, pasa sola a «Pagos efectuados».</p></div></div>
         <div class="f-res" id="f-res" data-source="facturas"></div>
         <div class="ag-scroll"><table class="ag-table" id="t-facturas" data-source="facturas" data-row-key="clave"></table></div>
         <p class="ag-empty" id="facturas-vacio" hidden>No hay nada pendiente de pago.</p>
         <p class="ag-msg" id="fa-msg"></p>
       </div>
-      <div class="ag-card" style="margin-top:14px">
+      <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Pagos efectuados</h2>
         <p class="ag-note" id="g-nota">Facturas y gastos ya pagados del periodo elegido.</p>
         <div class="ag-scroll"><table class="ag-table" id="t-gastos" data-source="gastos" data-row-key="fila"></table></div>
         <p class="ag-empty" id="gastos-vacio" hidden>No hay pagos en este periodo.</p>
       </div>
-      <div class="ag-card" style="margin-top:14px">
+      <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Bitácora de cierres</h2>
         <p class="ag-note" id="hist-nota">Cómo va el mes frente al anterior, quincena por quincena, y los cierres que ya revisaron y guardaron.</p>
         <h3 class="av-h3" id="bit-tit">Este mes frente al mes pasado</h3>
