@@ -358,7 +358,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       </div>
       <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Comprobantes para proveedores de cuentas</h2>
-        <p class="ag-note">Uno por país con ventas, pauta o gastos en el periodo. Descárgalo en PDF o compártelo directo (por WhatsApp, correo…) desde el celular. Aquí ves el cierre completo del país; el PDF para el proveedor solo muestra su porcentaje y lo que le dio. Escribe el nombre de cada proveedor para que salga en su comprobante.</p>
+        <p class="ag-note">Uno por país con ventas, pauta o gastos en el periodo. Descárgalo en PDF o compártelo directo (por WhatsApp, correo…) desde el celular. Aquí ves el cierre completo del país; el PDF para el proveedor solo muestra su porcentaje y lo que le dio. El nombre de cada proveedor se pone en Configuración → Proveedores de cuentas.</p>
         <div class="ag-recibos" id="recibos" data-source="liquidacion_paises"></div>
       </div>
       <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="avances-card">
@@ -585,6 +585,12 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <button type="button" class="ag-btn" id="w-cancelar" hidden>Cancelar edición</button>
         </div>
         <p class="ag-msg" id="w-msg"></p>
+      </div>
+      <div class="ag-card" style="margin-top:14px">
+        <h2>Proveedores de cuentas</h2>
+        <p class="ag-note">Cada país, el % de su utilidad que se lleva el proveedor (se cambia arriba, en «Proveedores») y el nombre de la persona. El nombre sale junto al país en las tarjetas de Comprobantes y en el PDF.</p>
+        <div class="ag-scroll"><table class="ag-table" id="t-prov" data-source="config" data-row-key="pais"></table></div>
+        <p class="ag-msg" id="prov-msg"></p>
       </div>
       <div class="ag-card" style="margin-top:14px">
         <h2>De dónde salen los datos</h2>

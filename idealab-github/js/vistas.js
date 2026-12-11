@@ -2358,7 +2358,7 @@
       const svgB = SVG_BANDERA[sinTilde(r.pais)];
       if (svgB) fr.innerHTML = '<svg viewBox="0 0 30 20" width="34" height="23" aria-hidden="true">' + svgB + '</svg>';
       else fl.c.forEach((c) => { const i2 = document.createElement('i'); i2.style.background = c; fr.appendChild(i2); });
-      const tt0 = document.createElement('div'); const h = document.createElement('h3'); h.textContent = r.pais; const per = document.createElement('span'); per.textContent = fLarga(r.desde) + ' – ' + fLarga(r.hasta) + (r.completo ? '' : ' · en curso'); tt0.append(h, per);
+      const tt0 = document.createElement('div'); const h = document.createElement('h3'); h.textContent = r.pais; { const nP = nombreProv(r.pais); if (nP) { const sn = document.createElement('span'); sn.className = 'rc-prov-n'; sn.textContent = ' - ' + nP; h.appendChild(sn); } } const per = document.createElement('span'); per.textContent = fLarga(r.desde) + ' – ' + fLarga(r.hasta) + (r.completo ? '' : ' · en curso'); tt0.append(h, per);
       cab.append(fr, tt0); d.appendChild(cab);
       const local = r.moneda && r.moneda !== 'COP';
       const lineaDoble = (lb, vCop, vLoc, campo) => {
@@ -2417,26 +2417,6 @@
       tot.append(tl, tv);
       if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(cn.cop); tot.appendChild(te); }
       d.appendChild(tot);
-      // Nombre de la persona proveedora (sale en el comprobante); se guarda en Config!J:K
-      {
-        const fn = document.createElement('div'); fn.className = 'rc-tasa-ed rc-prov';
-        const inN = document.createElement('input'); inN.className = 'ag-in'; inN.placeholder = 'Nombre del proveedor de ' + r.pais; inN.value = nombreProv(r.pais); inN.setAttribute('aria-label', 'Nombre del proveedor de ' + r.pais);
-        const okN = document.createElement('button'); okN.type = 'button'; okN.className = 'ag-btn'; okN.textContent = 'Guardar nombre';
-        const msgN = document.createElement('small'); msgN.className = 'rc-tasa-msg';
-        okN.addEventListener('click', async () => {
-          const nom = inN.value.trim(); okN.disabled = true; msgN.textContent = 'Guardando…';
-          try {
-            const C = dash.data('config'); const filasC = C.status === 'ok' ? C.data.filter((c) => c.tipo === 'proveedor') : [];
-            const ya = filasC.find((c) => sinTilde(c.rol) === sinTilde(r.pais));
-            const fila = ya ? ya.fila : Math.max(1, ...filasC.map((c) => c.fila)) + 1;
-            await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
-            await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? r.pais : '', nom]] });
-            msgN.textContent = nom ? 'Listo: el comprobante saldrá a nombre de ' + nom + '.' : 'Nombre borrado.'; dash.refresh('config');
-          } catch (e) { msgN.textContent = textoError(e); }
-          okN.disabled = false;
-        });
-        fn.append(inN, okN, msgN); d.appendChild(fn);
-      }
       botonesComprobante(d, r);
       rc.appendChild(d);
     });
@@ -2734,6 +2714,49 @@
         td.append(ed, bt); return true;
       },
     });
+    // Proveedores de cuentas: país, % y nombre (el nombre sale en las tarjetas y en el comprobante)
+    {
+      const fP = C.data.find((r) => r.tipo === 'porcentaje' && /proveedor/i.test(r.parametro)); const pctP = fP && fP.valor !== null ? fP.valor : null;
+      const guardados = C.data.filter((r) => r.tipo === 'proveedor');
+      const PA = dash.data('paises'); const enDatos = PA.status === 'ok' ? PA.data.map((x) => x.pais) : [];
+      const FIJOS = ['Chile', 'México', 'Argentina', 'Venezuela', 'Colombia'];
+      const vistos = new Set(); const lista = [];
+      [...FIJOS, ...enDatos, ...guardados.map((g) => g.rol)].forEach((p) => { const k = sinTilde(p); if (p && !vistos.has(k)) { vistos.add(k); lista.push(p); } });
+      const filasP = lista.map((p) => ({ pais: p, pct: pctP, nombre: nombreProv(p) }));
+      tabla($('t-prov'), [['pais', 'País'], ['pct', '% de la utilidad del país', 'num'], ['nombre', 'Proveedor'], ['acc', '']], filasP, {
+        key: 'pais',
+        celda: (td, c, f) => {
+          if (c === 'pct') { td.textContent = f.pct === null ? '—' : num.format(f.pct) + '%'; return true; }
+          if (c === 'nombre') { td.textContent = f.nombre || 'Sin nombre'; if (!f.nombre) td.style.opacity = '.55'; return true; }
+          if (c !== 'acc') return false;
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x'; b.textContent = provEdicion === f.pais ? 'Cerrar' : f.nombre ? 'Editar' : 'Poner nombre';
+          b.addEventListener('click', () => { provEdicion = provEdicion === f.pais ? null : f.pais; dibujar(); }); td.appendChild(b); return true;
+        },
+        despues: (tr, f, tb) => {
+          if (provEdicion !== f.pais) return;
+          const r = tb.insertRow(); r.className = 'sub'; const td = r.insertCell(); td.colSpan = 4;
+          const fm = document.createElement('div'); fm.className = 'f-pago';
+          const l = document.createElement('label'); l.textContent = 'Nombre del proveedor de ' + f.pais;
+          const i = document.createElement('input'); i.className = 'ag-in'; i.value = f.nombre || ''; i.placeholder = 'ej. Daniela Osorio'; i.autocomplete = 'off'; l.appendChild(i); fm.appendChild(l);
+          const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ag-btn pri'; ok.textContent = 'Guardar';
+          ok.addEventListener('click', async () => {
+            const nom = i.value.trim(); ok.disabled = true; ok.textContent = 'Guardando…';
+            try {
+              const C2 = dash.data('config'); const filasC = C2.status === 'ok' ? C2.data.filter((c) => c.tipo === 'proveedor') : [];
+              const ya = filasC.find((c) => sinTilde(c.rol) === sinTilde(f.pais));
+              if (!ya && !nom) { provEdicion = null; dibujar(); return; }
+              const fila = ya ? ya.fila : Math.max(1, ...filasC.map((c) => c.fila)) + 1;
+              await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
+              await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? f.pais : '', nom]] });
+              avisar('prov-msg', nom ? f.pais + ': sus tarjetas y su comprobante saldrán a nombre de ' + nom + '.' : f.pais + ': nombre borrado.', true);
+              provEdicion = null; dash.refresh('config');
+            } catch (e) { avisar('prov-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar'; }
+          });
+          i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ok.click(); });
+          fm.appendChild(ok); td.appendChild(fm); setTimeout(() => i.focus(), 0);
+        },
+      });
+    }
     const pcts = C.data.filter((r) => r.tipo === 'porcentaje');
     const val = (re, i) => { const f = re ? pcts.find((r) => re.test(r.parametro)) : pcts.filter((r) => /^socio/i.test(r.parametro))[i]; return f ? f.valor : null; };
     [['c-prov', val(/proveedor/i)], ['c-trab', trabs.length ? suma : val(/trabajador/i)], ['c-emp', val(/empresa/i)], ['c-diez', pcts.find((r) => /diezmo/i.test(r.parametro)) ? val(/diezmo/i) : 10], ['c-s1', val(null, 0)], ['c-s2', val(null, 1)]].forEach(([id, v]) => { const el = $(id); if (el !== document.activeElement && !el.dataset.sucio) el.value = v ?? ''; });
@@ -2901,7 +2924,7 @@
   });
 
   // Trabajadores
-  let trabEdicion = null, eqEdicion = null;
+  let trabEdicion = null, eqEdicion = null, provEdicion = null;
   const APODOS = { natalia: 'Nati', alejandra: 'Alejis', anthony: 'Thony', antonio: 'Toño', valentina: 'Vale', daniela: 'Dani', daniel: 'Dani', gabriela: 'Gabi', mariana: 'Mari', maria: 'Mari', catalina: 'Cata', carolina: 'Caro', alejandro: 'Alejo', sebastian: 'Sebas', juliana: 'Juli', julian: 'Juli', camila: 'Cami', isabella: 'Isa', isabel: 'Isa', andrea: 'Andre', fernanda: 'Fer', fernando: 'Fer', francisco: 'Pacho', jose: 'Pepe', guadalupe: 'Lupe', manuela: 'Manu', manuel: 'Manu', santiago: 'Santi', nicolas: 'Nico', nicole: 'Nicol', laura: 'Lau', paula: 'Pau', sofia: 'Sofi', luisa: 'Lui', ana: 'Anita', diana: 'Didi', estefania: 'Tefa', stephania: 'Tefa', jessica: 'Jessi', johana: 'Joha', viviana: 'Vivi', veronica: 'Vero', patricia: 'Pati', claudia: 'Clau', alexandra: 'Alexa', tatiana: 'Tati', katherine: 'Kathe', carlos: 'Carlitos', andres: 'Andy', felipe: 'Pipe', ricardo: 'Richi', eduardo: 'Lalo', roberto: 'Beto', alberto: 'Beto', rodrigo: 'Rodri', ignacio: 'Nacho', guillermo: 'Memo', enrique: 'Quique', mauricio: 'Mao', natalie: 'Nati', nara: 'Nari' };
   const sugerirApodo = (n) => { const p = sinTilde(n).split(/\s+/)[0]; if (!p) return ''; return APODOS[p] || (p.length > 5 ? p.charAt(0).toUpperCase() + p.slice(1, 4) + 'i' : p.charAt(0).toUpperCase() + p.slice(1)); };
   const huellaClave = async (clave) => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('idealab|' + clave)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); };
