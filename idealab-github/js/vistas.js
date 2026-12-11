@@ -2208,7 +2208,7 @@
     document.querySelectorAll('#avances-card .av-solo-tasa').forEach((l) => { l.hidden = t === 'sobrante'; });
     $('av-fecha-t').textContent = t === 'avance' ? 'Fecha de envío' : t === 'descuadre' ? 'Fecha del descuadre' : 'Fecha del sobrante';
     $('av-monto-t').textContent = t === 'avance' ? 'Monto enviado' : t === 'descuadre' ? 'Plata que falta' : 'Plata de más';
-    $('av-guardar').textContent = t === 'avance' ? 'Registrar avance' : t === 'descuadre' ? 'Registrar descuadre' : 'Registrar sobrante en el Excel';
+    $('av-guardar').textContent = t === 'avance' ? 'Registrar avance' : t === 'descuadre' ? 'Registrar descuadre' : 'Registrar sobrante';
   };
   $('av-tipo').addEventListener('change', avTipo);
   $('av-guardar').addEventListener('click', async () => {
