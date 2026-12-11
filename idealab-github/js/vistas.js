@@ -1242,112 +1242,71 @@
     if (!logoProm) logoProm = fetch('logo-3d.png').then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(b); }) : null)).catch(() => null);
     return logoProm;
   };
+  // Letra DM Sans para el comprobante (base64 para jsPDF); null si no carga
+  let fuentesProm = null;
+  const cargarFuentesPDF = () => {
+    const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+    if (!fuentesProm) fuentesProm = Promise.all(['fonts/DMSans-Regular.ttf', 'fonts/DMSans-Bold.ttf'].map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(); return r.arrayBuffer(); }).then(b64))).catch(() => { fuentesProm = null; return null; });
+    return fuentesProm;
+  };
   // jsPDF con letra estándar no trae el signo menos ni algunos espacios: se reemplazan
   const txtPDF = (t) => String(t ?? '').replace(/−/g, '-').replace(/[  ]/g, ' ').replace(/[–—]/g, '-');
   const comprobantePDF = async (r) => {
     // Nunca con la copia guardada en el equipo: solo con los datos recién traídos del Excel y de Meta
     if (document.body.dataset.copia || document.body.classList.contains('cargando')) throw new Error('Espera a que terminen de actualizarse los datos (o toca «Actualizar») y vuelve a generar el PDF.');
-    const [{ jsPDF }, logo] = await Promise.all([cargarJsPDF(), cargarLogo()]);
+    const [{ jsPDF }, logo, fuentes] = await Promise.all([cargarJsPDF(), cargarLogo(), cargarFuentesPDF()]);
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    const W = 210, M = 18;
-    const NAVY = [11, 21, 48], NAVY2 = [20, 34, 72], INK = [24, 31, 48], MUTED = [104, 114, 138], LINE = [226, 230, 238], SOFT = [246, 247, 251];
-    const fl = banderaDe(r.pais), AC = fl.ac;
-    const claro = (c, t) => c.map((v) => Math.round(v + (255 - v) * t));
+    // Letra DM Sans (si no carga, sigue con Helvetica)
+    let F = 'helvetica';
+    if (fuentes) { try { doc.addFileToVFS('DMSans-Regular.ttf', fuentes[0]); doc.addFont('DMSans-Regular.ttf', 'DMSans', 'normal'); doc.addFileToVFS('DMSans-Bold.ttf', fuentes[1]); doc.addFont('DMSans-Bold.ttf', 'DMSans', 'bold'); F = 'DMSans'; } catch (e) { F = 'helvetica'; } }
+    const W = 210, M = 24, R = W - M;
+    const NAVY = [12, 22, 51], INK = [16, 24, 48], MUTED = [92, 104, 132], LINE = [222, 228, 240], CLARO = [196, 204, 224];
+    const fl = banderaDe(r.pais);
     const local = r.moneda && r.moneda !== 'COP';
-    const conUtil = verUtilidadEnComprobante(r.pais);
     const cn = comisionNeta(r), comLoc = cn.local, comCop = cn.cop, quienRecibe = nombreProv(r.pais);
     const num_ = 'CP-' + String(r.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + sinTilde(r.pais).replace(/[^a-z]/g, '').slice(0, 3).toUpperCase();
     const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
-    const mesTxt = r.desde ? MESES_L[Number(r.desde.slice(5, 7)) - 1] + ' ' + r.desde.slice(0, 4) : '';
-    const periodoTxt = r.tipo === 'Mes' || /-M$/.test(r.periodo) ? mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1) : (/Q1$/.test(r.periodo) ? '1.ª' : '2.ª') + ' quincena de ' + mesTxt;
-    const estrellaPDF = (cx, cy, rad, color) => { const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? rad * 0.4 : rad; pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]); } doc.setFillColor(...color); const seg = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]); doc.lines(seg, pts[0][0], pts[0][1], [1, 1], 'F', true); };
-    // Bandera vectorial del país (x, y, ancho)
-    const banderaPDF = (x, y, w) => {
-      const h = (w * 2) / 3, k = sinTilde(r.pais);
-      const rect = (c, rx, ry, rw, rh) => { doc.setFillColor(...c); doc.rect(x + rx, y + ry, rw, rh, 'F'); };
-      if (k === 'chile') { rect([255, 255, 255], 0, 0, w, h / 2); rect([213, 43, 30], 0, h / 2, w, h / 2); rect([0, 57, 166], 0, 0, w / 3, h / 2); estrellaPDF(x + w / 6, y + h / 4, h / 7, [255, 255, 255]); }
-      else if (k === 'mexico') { rect([0, 104, 71], 0, 0, w / 3, h); rect([255, 255, 255], w / 3, 0, w / 3, h); rect([206, 17, 38], (2 * w) / 3, 0, w / 3, h); doc.setFillColor(140, 106, 47); doc.circle(x + w / 2, y + h / 2, h / 7, 'F'); }
-      else if (k === 'argentina') { rect([116, 172, 223], 0, 0, w, h); rect([255, 255, 255], 0, h / 3, w, h / 3); doc.setFillColor(246, 180, 14); doc.circle(x + w / 2, y + h / 2, h / 8, 'F'); }
-      else if (k === 'colombia') { rect([252, 209, 22], 0, 0, w, h / 2); rect([0, 56, 147], 0, h / 2, w, h / 4); rect([206, 17, 38], 0, (3 * h) / 4, w, h / 4); }
-      else if (k === 'venezuela') { rect([255, 204, 0], 0, 0, w, h / 3); rect([0, 36, 125], 0, h / 3, w, h / 3); rect([207, 20, 43], 0, (2 * h) / 3, w, h / 3); for (let i = 0; i < 8; i++) { const a = Math.PI * (1.1 + (i * 0.8) / 7); estrellaPDF(x + w / 2 + w * 0.17 * Math.cos(a), y + h * 0.62 + w * 0.17 * Math.sin(a), w * 0.03, [255, 255, 255]); } }
-      else { fl.pdf.forEach((c, i) => rect(c, 0, (h / 3) * i, w, h / 3)); }
-      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.rect(x, y, w, h, 'S');
-    };
+    // «Del 1 al 31 de diciembre de 2026»
+    const dd = (f) => ({ d: Number(f.slice(8, 10)), m: MESES_L[Number(f.slice(5, 7)) - 1], a: f.slice(0, 4) });
+    const a0 = dd(r.desde), a1 = dd(r.hasta);
+    const periodoTxt = a0.a !== a1.a ? 'Del ' + a0.d + ' de ' + a0.m + ' de ' + a0.a + ' al ' + a1.d + ' de ' + a1.m + ' de ' + a1.a
+      : a0.m !== a1.m ? 'Del ' + a0.d + ' de ' + a0.m + ' al ' + a1.d + ' de ' + a1.m + ' de ' + a1.a
+      : 'Del ' + a0.d + ' al ' + a1.d + ' de ' + a1.m + ' de ' + a1.a;
+    const mon = local ? r.moneda : 'COP', valor = local ? comLoc : comCop;
+    const totalTxt = '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: mon === 'COP' || mon === 'CLP' ? 0 : 2 }).format(valor || 0) + ' ' + mon;
+    const nombreP = quienRecibe || 'Proveedor de ' + r.pais;
+    const rolP = quienRecibe && /a$/i.test(sinTilde(quienRecibe.split(/\s+/)[0])) ? 'Proveedora de cuentas' : 'Proveedor de cuentas';
+    const t = (s, x, y, o) => doc.text(txtPDF(s), x, y, o);
+    const fuente = (peso, tam, color) => { doc.setFont(F, peso); doc.setFontSize(tam); doc.setTextColor(...color); };
 
-    // Encabezado de la marca
-    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 44, 'F');
-    doc.setFillColor(...NAVY2); doc.circle(W - 14, -6, 34, 'F');
-    if (logo) { try { doc.addImage(logo, 'PNG', M, 9, 26, 26); } catch (e) {} }
-    const xT = logo ? M + 32 : M;
-    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('IdeaLab', xT, 22);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(200, 208, 228); doc.text('Comprobante de pago · Proveedor de cuentas', xT, 29);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...claro(AC, 0.15)); doc.text('COMPROBANTE', W - M, 17, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(230, 234, 245);
-    doc.text('N.º ' + num_, W - M, 24, { align: 'right' }); doc.text('Emitido el ' + emitido, W - M, 30, { align: 'right' });
+    // Encabezado azul con la marca
+    doc.setFillColor(...NAVY); doc.rect(0, 0, W, 43, 'F');
+    if (logo) { try { doc.addImage(logo, 'PNG', M - 1.5, 8.5, 15.5, 15.5); } catch (e) {} }
+    fuente('bold', 19.5, [255, 255, 255]); t('IdeaLab', M + 16.5, 19.8);
+    fuente('bold', 16.5, [255, 255, 255]); t('Comprobante de pago', M, 33.8);
+    fuente('bold', 8.5, [255, 255, 255]); t('N.º ' + num_, R, 15.3, { align: 'right' });
+    fuente('normal', 7.5, CLARO); t('Emitido el ' + emitido, R, 21, { align: 'right' });
     // Franja con los colores de la bandera
-    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 44, W / 3 + 0.2, 3, 'F'); });
+    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 43, W / 3 + 0.2, 1.5, 'F'); });
 
-    // País
-    let y = 58;
-    banderaPDF(M, y, 21);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK); doc.text(txtPDF(r.pais), M + 27, y + 7.5);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
-    doc.text(txtPDF(periodoTxt + ' · del ' + fLarga(r.desde) + ' al ' + fLarga(r.hasta) + (r.completo ? '' : ' (en curso, valores provisionales)')), M + 27, y + 13.5);
-    if (quienRecibe) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF('Pagado a: ' + quienRecibe), M + 27, y + 19.5); y += 4; }
+    // Proveedor y país
+    fuente('normal', 8, MUTED); t('Proveedor', M, 57);
+    fuente('bold', 16, INK); t(nombreP, M, 64.6);
+    fuente('bold', 10.5, INK); t(r.pais, R, 65, { align: 'right' });
+    fuente('normal', 8, MUTED); t(rolP, M, 72);
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.line(M, 80.5, R, 80.5);
 
-    // Datos
-    y += 26;
-    const dato = (x, lb, v) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(lb.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...INK); doc.text(txtPDF(v), x, y + 6); };
-    const col = (W - 2 * M) / 3;
-    dato(M, 'Moneda de cobro', r.moneda || 'COP');
-    dato(M + col, 'Porcentaje del proveedor', num.format(r.pct_prov) + ' %');
-    dato(M + col * 2, 'Tasa usada', local && r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—');
+    // Período y porcentaje
+    fuente('normal', 8, MUTED); t('Período de liquidación', M, 88.5); t('Porcentaje aplicado', R, 88.5, { align: 'right' });
+    fuente('bold', 11.5, INK); t(periodoTxt + (r.completo ? '' : ' (en curso)'), M, 96); t(num.format(r.pct_prov) + ' %', R, 96, { align: 'right' });
 
-    // Conceptos
-    y += 16;
-    const cx = [M, W - M - 62, W - M];
-    doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, 10, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
-    doc.text('CONCEPTO', cx[0] + 5, y + 6.5); doc.text(local ? r.moneda : 'COP', cx[1], y + 6.5, { align: 'right' }); doc.text(local ? 'COP' : '', cx[2] - 5, y + 6.5, { align: 'right' });
-    y += 10;
-    const filas = [];
-    if (conUtil) filas.push(['Utilidad del país', 'ventas menos gastos del país y pauta de Meta con IVA', local ? fLocal(r.utilidad_local, r.moneda) : cop.format(r.utilidad), local ? cop.format(r.utilidad) : '']);
-    filas.push(['Tu porcentaje', 'lo que te corresponde', num.format(r.pct_prov) + ' %', local ? num.format(r.pct_prov) + ' %' : '']);
-    filas.push(['Tu ' + num.format(r.pct_prov) + ' % dio', 'lo que se te paga en este periodo', local ? fLocal(comLoc, r.moneda) : cop.format(comCop), local ? cop.format(comCop) : '']);
-    filas.forEach((f, i) => {
-      if (i % 2 === 1) { doc.setFillColor(...SOFT); doc.rect(M, y, W - 2 * M, 14, 'F'); }
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[0]), cx[0] + 5, y + 6.2);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(txtPDF(f[1]), cx[0] + 5, y + 10.8);
-      doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[2]), cx[1], y + 8.3, { align: 'right' }); doc.setTextColor(...MUTED); doc.text(txtPDF(f[3]), cx[2] - 5, y + 8.3, { align: 'right' });
-      y += 14; doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
-    });
+    // Total a pagar
+    doc.setFillColor(...NAVY); doc.roundedRect(M, 107, R - M, 32.6, 3, 3, 'F');
+    fuente('bold', 8.5, [255, 255, 255]); t('Total a pagar', M + 7.2, 116.4);
+    fuente('bold', 23, [255, 255, 255]); t(totalTxt, M + 7.2, 129.5);
 
-    // Total a pagar, con el color del país
-    y += 10;
-    const bh = local ? 34 : 26;
-    doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, bh, 3, 3, 'F');
-    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect(M + 3 + ((W - 2 * M - 6) / 3) * i, y, (W - 2 * M - 6) / 3 + 0.1, 1.6, 'F'); });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(200, 208, 228); doc.text('TOTAL A PAGAR', M + 8, y + 10);
-    doc.setFontSize(24); doc.setTextColor(...claro(AC, 0.2)); doc.text(txtPDF(local ? fLocal(comLoc, r.moneda) : cop.format(comCop)), M + 8, y + 21.5);
-    if (local) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(230, 234, 245); doc.text(txtPDF('Equivale a ' + cop.format(comCop)), M + 8, y + 29); }
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(170, 180, 205);
-    doc.text(txtPDF(num.format(r.pct_prov) + ' % · ' + periodoTxt), W - M - 8, y + 10, { align: 'right' });
-
-    // Mensaje de agradecimiento
-    y += bh + 10;
-    doc.setFillColor(...claro(AC, 0.88)); doc.roundedRect(M, y, W - 2 * M, 24, 3, 3, 'F');
-    doc.setFillColor(...AC); doc.rect(M, y, 2.2, 24, 'F');
-    doc.setFillColor(...AC); doc.circle(M + 12, y + 12, 5.2, 'F');
-    doc.setFillColor(255, 255, 255); doc.circle(M + 10.6, y + 10.9, 1.6, 'F'); doc.circle(M + 13.4, y + 10.9, 1.6, 'F'); doc.triangle(M + 9.05, y + 11.4, M + 14.95, y + 11.4, M + 12, y + 14.8, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text(txtPDF('¡Gracias por ser parte de IdeaLab!'), M + 22, y + 10.5);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...MUTED); doc.text(txtPDF('Para nosotros eres importante.'), M + 22, y + 17.5);
-
-    // Pie (sin firmas: el comprobante es digital)
-    fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 294, W / 3 + 0.2, 3, 'F'); });
-    doc.setFillColor(...SOFT); doc.rect(0, 279, W, 15, 'F');
-    doc.setFontSize(8); doc.setTextColor(...MUTED);
-    doc.text(txtPDF('Generado con IdeaLab App · ' + new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }).format(new Date())), M, 288);
-    doc.text(num_, W - M, 288, { align: 'right' });
+    doc.setDrawColor(...LINE); doc.line(M, 150, R, 150);
+    fuente('bold', 8.5, INK); t('Gracias por ser parte de IdeaLab.', M, 157.8);
     const nombre = 'Comprobante_' + String(r.pais).normalize('NFD').replace(/[^A-Za-z0-9]/g, '') + '_' + String(r.periodo) + '.pdf';
     return { blob: doc.output('blob'), nombre };
   };
