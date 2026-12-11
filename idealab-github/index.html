@@ -358,27 +358,29 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       </div>
       <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Comprobantes para proveedores de cuentas</h2>
-        <p class="ag-note">Uno por país con ventas, pauta o gastos en el periodo. Descárgalo en PDF o compártelo directo (por WhatsApp, correo…) desde el celular.</p>
+        <p class="ag-note">Uno por país con ventas, pauta o gastos en el periodo. Descárgalo en PDF o compártelo directo (por WhatsApp, correo…) desde el celular. Escribe el nombre de cada proveedor para que salga en su comprobante.</p>
         <div class="ag-recibos" id="recibos" data-source="liquidacion_paises"></div>
       </div>
       <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="avances-card">
-        <div class="ag-top"><div><h2>Avances de proveedores</h2><p class="ag-note">Cada envío de dinero que te hace un proveedor. La cuenta del proveedor tiene lo que entró por ventas en su país; con cada avance baja. Al cierre: lo que queda en su cuenta − su comisión = lo que debe enviar.</p></div>
+        <div class="ag-top"><div><h2>Avances de proveedores</h2><p class="ag-note">Cada envío de dinero que te hace un proveedor. La cuenta del proveedor tiene lo que entró por ventas en su país; con cada avance baja. Al cierre: lo que queda en su cuenta − su comisión = lo que debe enviar. <b>Descuadre</b>: plata que falta al cruzar cuentas; se le descuenta de su comisión (en su comprobante solo sale la comisión ya descontada). <b>Sobrante</b>: plata de más sin registro de venta; se anota en el Excel (VEN 2026) y suma a las ventas y la utilidad, pero no cuenta como venta.</p></div>
           <div class="ag-chips"><select class="ag-sel" id="av-periodo" aria-label="Cierre de los avances"></select></div></div>
         <div class="av-grid" id="av-saldos" data-source="avances"></div>
-        <h3 class="av-h3">Registrar un avance</h3>
+        <h3 class="av-h3">Registrar avance, descuadre o sobrante</h3>
         <div class="ag-form av-form">
-          <label>Fecha de envío<input class="ag-in" type="date" id="av-fecha" min="2020-01-01" max="2099-12-31"></label>
+          <label>Tipo<select class="ag-sel" id="av-tipo"><option value="avance">Avance (plata que envía)</option><option value="descuadre">Descuadre (plata que falta)</option><option value="sobrante">Sobrante (plata de más, sin venta)</option></select></label>
+          <label id="av-prod-l" hidden>Producto (pestaña del Excel)<select class="ag-sel" id="av-prod"><option value="ARTE">Arte</option><option value="DEVO">Devo</option><option value="HILO">Hilo</option></select></label>
+          <label><span id="av-fecha-t">Fecha de envío</span><input class="ag-in" type="date" id="av-fecha" min="2020-01-01" max="2099-12-31"></label>
           <label>País<select class="ag-sel" id="av-pais"></select></label>
-          <label>Monto enviado <span id="av-mon">(moneda local)</span><input class="ag-in" type="text" inputmode="decimal" id="av-monto" placeholder="ej. 8.000"></label>
-          <label>Tasa (COP por 1)<input class="ag-in" type="text" inputmode="decimal" id="av-tasa" placeholder="ej. 3,05"></label>
-          <label>Se volvió en pesos (COP)<input class="ag-in" type="text" id="av-cop" readonly tabindex="-1"></label>
-          <label>Cuenta para el cierre de<select class="ag-sel" id="av-per"></select></label>
+          <label><span id="av-monto-t">Monto enviado</span> <span id="av-mon">(moneda local)</span><input class="ag-in" type="text" inputmode="decimal" id="av-monto" placeholder="ej. 8.000"></label>
+          <label class="av-solo-tasa">Tasa (COP por 1)<input class="ag-in" type="text" inputmode="decimal" id="av-tasa" placeholder="ej. 3,05"></label>
+          <label class="av-solo-tasa">Se volvió en pesos (COP)<input class="ag-in" type="text" id="av-cop" readonly tabindex="-1"></label>
+          <label class="av-solo-tasa">Cuenta para el cierre de<select class="ag-sel" id="av-per"></select></label>
           <label class="av-nota">Nota (opcional)<input class="ag-in" id="av-nota" placeholder="Banco, referencia…"></label>
           <button type="button" class="ag-btn pri" id="av-guardar">Registrar avance</button>
         </div>
         <p class="ag-msg" id="av-msg"></p>
         <div class="ag-scroll"><table class="ag-table" id="t-avances" data-source="avances" data-row-key="id"></table></div>
-        <p class="ag-empty" id="avances-vacio" hidden>No hay avances registrados para este cierre.</p>
+        <p class="ag-empty" id="avances-vacio" hidden>No hay avances, descuadres ni sobrantes registrados para este cierre.</p>
       </div>
       <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Agregar factura</h2>

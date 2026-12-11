@@ -212,7 +212,7 @@
       catch (e) { fijar(id, { status: 'error', data: [], message: String(e.message || e) }); errs.push('Pestaña ' + h + ': ' + (e.message || e)); }
     });
     const prods = estado.paises.status === 'ok' ? estado.paises.data : [];
-    fijar('ventas', { status: 'ok', data: (j.ventas || []).map((v, i) => ({ hoja: v.hoja, fila: v.fila || i + 2, producto: v.producto, pais: v.pais, moneda: v.moneda, fecha: leerFecha(v.fecha), hora: leerHora(v.fecha), valor_local: leerValor(v.valor), ad_id: String(v.ad_id || '').length >= 10 ? String(v.ad_id) : '' })) });
+    fijar('ventas', { status: 'ok', data: (j.ventas || []).map((v, i) => ({ hoja: v.hoja, fila: v.fila || i + 2, producto: v.producto, pais: v.pais, moneda: v.moneda, fecha: leerFecha(v.fecha), hora: leerHora(v.fecha), valor_local: leerValor(v.valor), ad_id: String(v.ad_id || '').length >= 10 ? String(v.ad_id) : '', sobrante: /^\s*sobrante\s*$/i.test(String(v.nombre || '')) })) });
     fijar('meta_rango', { status: 'ok', data: filasMeta(j.meta.rango).rows });
     fijar('meta_hoy', { status: 'ok', data: filasMeta(j.meta.hoy).rows });
     if (!crudo.meta_vivo) fijar('meta_vivo', { status: 'ok', data: [] });

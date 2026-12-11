@@ -1172,8 +1172,9 @@
 
   // ---------- Comprobantes: colores de bandera y qué se muestra por país ----------
   const MSJ_GRACIAS = '¡Gracias por ser parte de IdeaLab! Para nosotros eres importante.';
-  // Países cuyo comprobante muestra la utilidad del país; en los demás solo va el % y lo que se le paga
-  const PAISES_CON_UTILIDAD = ['chile'];
+  // Países cuyo comprobante muestra la utilidad del país; en los demás solo va el % y lo que se le paga.
+  // Desde dic 2026 todos los comprobantes son como el de Argentina: solo el % y lo que se le paga.
+  const PAISES_CON_UTILIDAD = [];
   const sinTilde = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const verUtilidadEnComprobante = (pais) => PAISES_CON_UTILIDAD.includes(sinTilde(pais));
   const BANDERAS = {
@@ -1193,6 +1194,32 @@
     venezuela: '<rect width="30" height="6.67" fill="#FFCC00"/><rect y="6.67" width="30" height="6.67" fill="#00247D"/><rect y="13.33" width="30" height="6.67" fill="#CF142B"/>' + [...Array(8).keys()].map((i) => { const a = Math.PI * (1.1 + (i * 0.8) / 7); return '<path d="' + estrella(15 + 5.2 * Math.cos(a), 12.4 + 5.2 * Math.sin(a), 0.9) + '" fill="#fff"/>'; }).join(''),
   };
   const banderaDe = (pais) => BANDERAS[sinTilde(pais)] || { c: ['#F97316', '#F5B800', '#F97316'], acento: '#F5B800', pdf: [[249, 115, 22], [245, 184, 0], [249, 115, 22]], ac: [245, 184, 0] };
+
+  // ---------- Descuadres (plata que falta al cruzar cuentas) y nombre de cada proveedor ----------
+  // Un descuadre se guarda en la pestaña Avances con la nota «[DESCUADRE] …»: no es plata que llegó,
+  // se le descuenta al proveedor de su comisión. En su comprobante solo sale la comisión ya descontada.
+  const MARCA_DESC = '[DESCUADRE]';
+  const esDescuadre = (a) => /^\s*\[DESCUADRE\]/i.test(String((a && a.nota) || ''));
+  const notaSinMarca = (t) => String(t || '').replace(/^\s*\[DESCUADRE\]\s*/i, '');
+  const descuadreDe = (periodo, pais) => {
+    const A = dash.data('avances');
+    const l = A.status === 'ok' ? A.data.filter((a) => a.periodo === periodo && a.pais === pais && esDescuadre(a)) : [];
+    return { n: l.length, local: Math.round(l.reduce((x, a) => x + (a.monto || 0), 0) * 100) / 100, cop: Math.round(l.reduce((x, a) => x + (a.cop || 0), 0)) };
+  };
+  // Comisión que de verdad se le paga: su % de la utilidad − el descuadre (nunca menos de 0)
+  const comisionNeta = (r) => {
+    const d = descuadreDe(r.periodo, r.pais);
+    if (!d.n) return { local: r.comision_local, cop: r.comision, desc: d, falta: 0 };
+    const local = r.moneda && r.moneda !== 'COP';
+    const base = local ? r.comision_local || 0 : r.comision || 0, desc = local ? d.local : d.cop;
+    const neta = Math.max(0, Math.round((base - desc) * 100) / 100);
+    return { local: neta, cop: local ? (r.tasa ? Math.round(neta * r.tasa) : 0) : Math.round(neta), desc: d, falta: Math.max(0, Math.round((desc - base) * 100) / 100) };
+  };
+  const nombreProv = (pais) => {
+    const C = dash.data('config');
+    const f = C.status === 'ok' ? C.data.find((c) => c.tipo === 'proveedor' && sinTilde(c.rol) === sinTilde(pais)) : null;
+    return f ? f.nombre : '';
+  };
 
   // ---------- Comprobante en PDF para el proveedor de cuentas ----------
   let jspdfProm = null;
@@ -1228,6 +1255,7 @@
     const claro = (c, t) => c.map((v) => Math.round(v + (255 - v) * t));
     const local = r.moneda && r.moneda !== 'COP';
     const conUtil = verUtilidadEnComprobante(r.pais);
+    const cn = comisionNeta(r), comLoc = cn.local, comCop = cn.cop, quienRecibe = nombreProv(r.pais);
     const num_ = 'CP-' + String(r.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + sinTilde(r.pais).replace(/[^a-z]/g, '').slice(0, 3).toUpperCase();
     const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
     const mesTxt = r.desde ? MESES_L[Number(r.desde.slice(5, 7)) - 1] + ' ' + r.desde.slice(0, 4) : '';
@@ -1265,6 +1293,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK); doc.text(txtPDF(r.pais), M + 27, y + 7.5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
     doc.text(txtPDF(periodoTxt + ' · del ' + fLarga(r.desde) + ' al ' + fLarga(r.hasta) + (r.completo ? '' : ' (en curso, valores provisionales)')), M + 27, y + 13.5);
+    if (quienRecibe) { doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF('Pagado a: ' + quienRecibe), M + 27, y + 19.5); y += 4; }
 
     // Datos
     y += 26;
@@ -1284,7 +1313,7 @@
     const filas = [];
     if (conUtil) filas.push(['Utilidad del país', 'ventas menos gastos del país y pauta de Meta con IVA', local ? fLocal(r.utilidad_local, r.moneda) : cop.format(r.utilidad), local ? cop.format(r.utilidad) : '']);
     filas.push(['Porcentaje del proveedor', conUtil ? 'sobre la utilidad del país' : 'acordado sobre la utilidad de tu país', num.format(r.pct_prov) + ' %', local ? num.format(r.pct_prov) + ' %' : '']);
-    filas.push(['Comisión del periodo', 'lo que te corresponde', local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision), local ? cop.format(r.comision) : '']);
+    filas.push(['Comisión del periodo', 'lo que te corresponde', local ? fLocal(comLoc, r.moneda) : cop.format(comCop), local ? cop.format(comCop) : '']);
     filas.forEach((f, i) => {
       if (i % 2 === 1) { doc.setFillColor(...SOFT); doc.rect(M, y, W - 2 * M, 14, 'F'); }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(txtPDF(f[0]), cx[0] + 5, y + 6.2);
@@ -1299,8 +1328,8 @@
     doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, bh, 3, 3, 'F');
     fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect(M + 3 + ((W - 2 * M - 6) / 3) * i, y, (W - 2 * M - 6) / 3 + 0.1, 1.6, 'F'); });
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(200, 208, 228); doc.text('TOTAL A PAGAR', M + 8, y + 10);
-    doc.setFontSize(24); doc.setTextColor(...claro(AC, 0.2)); doc.text(txtPDF(local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision)), M + 8, y + 21.5);
-    if (local) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(230, 234, 245); doc.text(txtPDF('Equivale a ' + cop.format(r.comision)), M + 8, y + 29); }
+    doc.setFontSize(24); doc.setTextColor(...claro(AC, 0.2)); doc.text(txtPDF(local ? fLocal(comLoc, r.moneda) : cop.format(comCop)), M + 8, y + 21.5);
+    if (local) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(230, 234, 245); doc.text(txtPDF('Equivale a ' + cop.format(comCop)), M + 8, y + 29); }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(170, 180, 205);
     doc.text(txtPDF(num.format(r.pct_prov) + ' % · ' + periodoTxt), W - M - 8, y + 10, { align: 'right' });
 
@@ -1316,7 +1345,7 @@
     // Firmas y pie
     y += 46;
     doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y, M + 70, y); doc.line(W - M - 70, y, W - M, y);
-    doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('Entrega · IdeaLab', M, y + 5); doc.text('Recibe · Proveedor de ' + txtPDF(r.pais), W - M, y + 5, { align: 'right' });
+    doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('Entrega · IdeaLab', M, y + 5); doc.text(txtPDF('Recibe · ' + (quienRecibe ? quienRecibe + ' (proveedor de ' + r.pais + ')' : 'Proveedor de ' + r.pais)), W - M, y + 5, { align: 'right' });
     fl.pdf.forEach((c, i) => { doc.setFillColor(...c); doc.rect((W / 3) * i, 294, W / 3 + 0.2, 3, 'F'); });
     doc.setFillColor(...SOFT); doc.rect(0, 279, W, 15, 'F');
     doc.setFontSize(8); doc.setTextColor(...MUTED);
@@ -2100,18 +2129,22 @@
     const box = $('av-saldos'); box.replaceChildren();
     paisesL.forEach((p) => {
       const r = filasLP.find((x) => x.periodo === avPer && x.pais === p.pais);
-      const mios = av.filter((a) => a.periodo === avPer && a.pais === p.pais);
-      if (!r && !mios.length) return;
+      const todos = av.filter((a) => a.periodo === avPer && a.pais === p.pais);
+      if (!r && !todos.length) return;
+      const mios = todos.filter((a) => !esDescuadre(a)), descs = todos.filter(esDescuadre);
       const mon = (r && r.moneda) || p.moneda || 'COP';
       const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), enviadoCop = mios.reduce((s0, a) => s0 + (a.cop || 0), 0);
-      const restante = Math.round((ventasL - enviado) * 100) / 100, com = r ? r.comision_local || 0 : 0, aEnviar = Math.round((restante - com) * 100) / 100;
+      const desc = Math.round(descs.reduce((s0, a) => s0 + (a.monto || 0), 0) * 100) / 100;
+      // El descuadre es plata que el proveedor ya no tiene: sale de su cuenta y se le descuenta de la comisión
+      const restante = Math.round((ventasL - enviado - desc) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), aEnviar = Math.round((restante - com) * 100) / 100;
       const c = document.createElement('div'); c.className = 'av-c';
       const h = document.createElement('h4'); h.textContent = p.pais; const sm = document.createElement('small'); sm.textContent = (r ? num.format(r.ventas_n || 0) : 0) + ' ventas · ' + mon; h.appendChild(sm); c.appendChild(h);
       const ln = (lb, v, sub) => { const l = document.createElement('div'); l.className = 'av-l'; const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (sub) { const e = document.createElement('em'); e.textContent = sub; b.appendChild(e); } l.append(a, b); c.appendChild(l); };
-      ln('Entró por ventas', fLocal(ventasL, mon), 'lo que hay en la cuenta del proveedor');
+      ln('Entró por ventas', fLocal(ventasL, mon), r && r.sobrante_local ? 'incluye ' + fLocal(r.sobrante_local, mon) + ' de sobrante sin registro de venta' : 'lo que hay en la cuenta del proveedor');
       ln('− Avances enviados (' + mios.length + ')', fLocal(enviado, mon), enviado ? 'llegaron ' + cop.format(enviadoCop) : '');
+      if (desc) ln('− Descuadre (' + descs.length + ')', fLocal(desc, mon), 'plata que falta: se descuenta de su comisión');
       ln('= Queda en su cuenta', fLocal(restante, mon));
-      ln('− Comisión ' + num.format(r ? r.pct_prov : 10) + '% sobre la utilidad', fLocal(com, mon), tq.completo ? '' : 'estimada: el periodo sigue abierto');
+      ln('− Comisión ' + num.format(r ? r.pct_prov : 10) + '% sobre la utilidad' + (desc ? ' (ya descontada)' : ''), fLocal(com, mon), (desc ? 'era ' + fLocal(comBruta, mon) + (desc > comBruta ? ' · el descuadre la supera por ' + fLocal(Math.round((desc - comBruta) * 100) / 100, mon) : '') : '') + (tq.completo ? '' : (desc ? ' · ' : '') + 'estimada: el periodo sigue abierto'));
       const t = document.createElement('div'); t.className = 'av-tot' + (aEnviar < 0 ? ' neg' : '');
       const a1 = document.createElement('span'); a1.textContent = aEnviar >= 0 ? (tq.completo ? 'Debe enviar' : 'Le quedaría por enviar') : 'Se le debe al proveedor';
       const b1 = document.createElement('b'); b1.textContent = fLocal(Math.abs(aEnviar), mon) + (r && r.tasa && mon !== 'COP' ? ' ≈ ' + cop.format(Math.round(Math.abs(aEnviar) * r.tasa)) : '');
@@ -2127,21 +2160,27 @@
     const pSel = paisesL.find((p) => p.pais === sel.value);
     $('av-mon').textContent = '(' + (pSel ? pSel.moneda : 'moneda local') + ')';
     // Tabla del periodo
-    const filas = av.filter((a) => a.periodo === avPer).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const VC = dash.data('ventas_cop'), monDe = Object.fromEntries(paisesL.map((p) => [p.pais, p.moneda]));
+    const sobr = VC.status === 'ok' ? VC.data.filter((v) => v.sobrante && v.fecha >= tq.desde && v.fecha <= tq.hasta).map((v) => ({ id: 'SOB|' + v.hoja + '|' + v.fila, tipo: 'Sobrante', fecha: v.fecha, pais: v.pais, moneda: v.moneda || monDe[v.pais], monto: v.valor_local, tasa: v.tasa, cop: Math.round(v.valor_cop || 0), nota: 'En el Excel: ' + v.hoja, quien: '', hoja: v.hoja, fila: v.fila })) : [];
+    const filas = [...av.filter((a) => a.periodo === avPer).map((a) => ({ ...a, tipo: esDescuadre(a) ? 'Descuadre' : 'Avance', nota: notaSinMarca(a.nota) })), ...sobr].sort((a, b) => b.fecha.localeCompare(a.fecha));
     $('avances-vacio').hidden = filas.length > 0 || A.status !== 'ok';
-    tabla($('t-avances'), [['fecha', 'Fecha'], ['pais', 'País'], ['monto', 'Enviado', 'num'], ['tasa', 'Tasa', 'num'], ['cop', 'En pesos', 'num'], ['nota', 'Nota'], ['quien', 'Registró'], ['borrar', '']], filas, {
+    tabla($('t-avances'), [['fecha', 'Fecha'], ['tipo', 'Tipo'], ['pais', 'País'], ['monto', 'Monto', 'num'], ['tasa', 'Tasa', 'num'], ['cop', 'En pesos', 'num'], ['nota', 'Nota'], ['quien', 'Registró'], ['borrar', '']], filas, {
       key: 'id',
       celda: (td, c, f) => {
         if (c === 'fecha') { td.textContent = fCorta(f.fecha) + ' ' + f.fecha.slice(0, 4); return true; }
-        if (c === 'monto') { td.textContent = fLocal(f.monto, f.moneda); return true; }
-        if (c === 'tasa') { td.textContent = fTasa(f.tasa); return true; }
-        if (c === 'cop') { td.textContent = cop.format(f.cop); return true; }
+        if (c === 'tipo') { td.textContent = f.tipo; if (f.tipo === 'Descuadre') td.className = 'ag-neg'; else if (f.tipo === 'Sobrante') td.className = 'ag-pos'; return true; }
+        if (c === 'monto') { td.textContent = (f.tipo === 'Descuadre' ? '−' : f.tipo === 'Sobrante' ? '+' : '') + fLocal(f.monto, f.moneda); return true; }
+        if (c === 'tasa') { td.textContent = f.tasa ? fTasa(f.tasa) : '—'; return true; }
+        if (c === 'cop') { td.textContent = cop.format(f.cop || 0); return true; }
         if (c !== 'borrar') return false;
         const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
         bt.addEventListener('click', async () => {
           if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
           bt.disabled = true;
-          try { await window.idealabEnviar({ accion: 'avance_eliminar', id: f.id }); avisar('av-msg', 'Avance eliminado.', true); dash.refresh('avances'); } catch (e) { avisar('av-msg', 'No se pudo eliminar: ' + (e.message || e), false); bt.disabled = false; }
+          try {
+            if (f.tipo === 'Sobrante') { await window.idealabEnviar({ accion: 'sobrante_eliminar', hoja: f.hoja, fila: f.fila }); avisar('av-msg', 'Sobrante eliminado del Excel.', true); dash.refresh('ventas'); }
+            else { await window.idealabEnviar({ accion: 'avance_eliminar', id: f.id }); avisar('av-msg', f.tipo + ' eliminado.', true); dash.refresh('avances'); }
+          } catch (e) { avisar('av-msg', 'No se pudo eliminar: ' + (e.message || e), false); bt.disabled = false; }
         });
         td.appendChild(bt); return true;
       },
@@ -2162,15 +2201,37 @@
   $('av-per').addEventListener('change', avTasaSugerida);
   $('av-monto').addEventListener('input', avCalc);
   $('av-tasa').addEventListener('input', () => { $('av-tasa').dataset.tocada = '1'; avCalc(); });
+  // Tipo: avance (plata que llega), descuadre (plata que falta) o sobrante (plata de más sin venta, va al Excel)
+  const avTipo = () => {
+    const t = $('av-tipo').value;
+    $('av-prod-l').hidden = t !== 'sobrante';
+    document.querySelectorAll('#avances-card .av-solo-tasa').forEach((l) => { l.hidden = t === 'sobrante'; });
+    $('av-fecha-t').textContent = t === 'avance' ? 'Fecha de envío' : t === 'descuadre' ? 'Fecha del descuadre' : 'Fecha del sobrante';
+    $('av-monto-t').textContent = t === 'avance' ? 'Monto enviado' : t === 'descuadre' ? 'Plata que falta' : 'Plata de más';
+    $('av-guardar').textContent = t === 'avance' ? 'Registrar avance' : t === 'descuadre' ? 'Registrar descuadre' : 'Registrar sobrante en el Excel';
+  };
+  $('av-tipo').addEventListener('change', avTipo);
   $('av-guardar').addEventListener('click', async () => {
+    const tipo = $('av-tipo').value;
     const pais = $('av-pais').value, PA = dash.data('paises'), p = PA.status === 'ok' ? PA.data.find((x) => x.pais === pais) : null;
     const monto = leerNum($('av-monto').value), tasa = leerNum($('av-tasa').value), fecha = $('av-fecha').value, periodo = $('av-per').value;
+    const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
+    if (tipo === 'sobrante') {
+      if (!fecha || !pais || !monto) { avisar('av-msg', 'Falta la fecha, el país o el valor del sobrante.', false); return; }
+      const b = $('av-guardar'); b.disabled = true; avisar('av-msg', 'Guardando en el Excel…', true);
+      try {
+        const r = await window.idealabEnviar({ accion: 'sobrante_guardar', fecha, pais, producto: $('av-prod').value, valor: monto, nota: $('av-nota').value.trim(), quien });
+        avisar('av-msg', 'Sobrante de ' + fLocal(monto, p ? p.moneda : 'COP') + ' anotado en ' + (r.hoja || 'el Excel') + '. Suma a las ventas de ' + pais + ' sin contar como venta.', true);
+        $('av-monto').value = ''; $('av-nota').value = ''; dash.refresh('ventas');
+      } catch (e) { avisar('av-msg', 'No se pudo guardar: ' + (e.message || e), false); }
+      b.disabled = false; return;
+    }
     if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', 'Falta la fecha, el país, el monto, la tasa o el cierre.', false); return; }
     const b = $('av-guardar'); b.disabled = true; avisar('av-msg', 'Guardando…', true);
-    const quien = (() => { try { return localStorage.getItem('idealab_nombre') || ''; } catch (e) { return ''; } })();
+    const notaT = $('av-nota').value.trim(), nota = tipo === 'descuadre' ? (MARCA_DESC + ' ' + notaT).trim() : notaT;
     try {
-      await window.idealabEnviar({ accion: 'avance_guardar', fecha, pais, moneda: p ? p.moneda : '', monto, tasa, periodo, nota: $('av-nota').value.trim(), quien });
-      avisar('av-msg', 'Avance registrado: ' + fLocal(monto, p ? p.moneda : 'COP') + ' de ' + pais + ' = ' + cop.format(Math.round(monto * tasa)) + '.', true);
+      await window.idealabEnviar({ accion: 'avance_guardar', fecha, pais, moneda: p ? p.moneda : '', monto, tasa, periodo, nota, quien });
+      avisar('av-msg', (tipo === 'descuadre' ? 'Descuadre registrado: se le descuentan ' + fLocal(monto, p ? p.moneda : 'COP') + ' de la comisión al proveedor de ' + pais + '.' : 'Avance registrado: ' + fLocal(monto, p ? p.moneda : 'COP') + ' de ' + pais + ' = ' + cop.format(Math.round(monto * tasa)) + '.'), true);
       $('av-monto').value = ''; $('av-nota').value = ''; $('av-cop').value = ''; avPer = periodo; dash.refresh('avances');
     } catch (e) { avisar('av-msg', 'No se pudo guardar: ' + (e.message || e), false); }
     b.disabled = false;
@@ -2291,7 +2352,7 @@
       const bj = document.createElement('button'); bj.type = 'button'; bj.className = 'ag-btn'; bj.textContent = 'Ir a «Global»'; bj.addEventListener('click', () => window.idealabProducto && window.idealabProducto.elegir('todos'));
       e.appendChild(bj); rc.appendChild(e);
     }
-    (prodNom ? [] : filasP).filter((r) => r.ventas_n || r.pauta_iva || r.gastos).forEach((r) => {
+    (prodNom ? [] : filasP).filter((r) => r.ventas_n || r.sobrante_local || r.pauta_iva || r.gastos).forEach((r) => {
       const fl = banderaDe(r.pais);
       const d = document.createElement('div'); d.className = 'ag-recibo';
       d.style.setProperty('--fl1', fl.c[0]); d.style.setProperty('--fl2', fl.c[1]); d.style.setProperty('--fl3', fl.c[2]); d.style.setProperty('--fl-ac', fl.acento);
@@ -2315,6 +2376,7 @@
       // Mismo orden que el cierre a mano: ventas exactas del Excel → tasa → gastos del país → pauta con IVA → utilidad → proveedor → utilidad final
       const lineaTxt = (lb, v1, v2) => { const l = document.createElement('div'); l.className = 'rc-ln'; const a = document.createElement('span'); a.className = 'rc-lb'; a.textContent = lb; const b = document.createElement('span'); b.className = 'rc-v'; const x1 = document.createElement('b'); x1.textContent = v1; b.appendChild(x1); if (v2) { const x2 = document.createElement('em'); x2.textContent = v2; b.appendChild(x2); } l.append(a, b); d.appendChild(l); return l; };
       lineaDoble('Ventas del periodo · ' + num.format(r.ventas_n || 0) + (r.ventas_n === 1 ? ' venta' : ' ventas'), cop.format(r.ventas), fLocal(r.ventas_local, r.moneda), 'ventas');
+      if (r.sobrante_local) lineaTxt('Incluye sobrante sin registro de venta', fLocal(r.sobrante_local, r.moneda), local && r.tasa ? '≈ ' + cop.format(Math.round(r.sobrante_local * r.tasa)) : '');
       if (local) {
         const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
         // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre)
@@ -2346,12 +2408,38 @@
       lineaDoble('− Proveedor (' + num.format(r.pct_prov) + '%)', cop.format(r.comision), fLocal(r.comision_local, r.moneda), 'comision');
       lineaDoble('= Utilidad final del país', cop.format(r.utilidad_final), fLocal(r.utilidad_final_local, r.moneda), 'utilidad_final');
       d.lastChild.classList.add('rc-fuerte'); d.lastChild.querySelector('.rc-v b').className = r.utilidad_final >= 0 ? 'ag-pos' : 'ag-neg';
+      // Descuadre: lo que faltó al cruzar cuentas se le descuenta de la comisión (solo se ve aquí, no en su PDF)
+      const cn = comisionNeta(r);
+      if (cn.desc.n) {
+        lineaTxt('− Descuadre (' + cn.desc.n + ')', local ? fLocal(cn.desc.local, r.moneda) : cop.format(cn.desc.cop), cn.falta ? 'supera la comisión por ' + (local ? fLocal(cn.falta, r.moneda) : cop.format(cn.falta)) : 'se descuenta de su comisión');
+        d.lastChild.querySelector('.rc-v b').className = 'ag-neg';
+      }
       const tot = document.createElement('div'); tot.className = 'rc-tot';
-      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor';
-      const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(r.comision_local, r.moneda) : cop.format(r.comision);
+      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor' + (cn.desc.n ? ' (comisión ya descontada)' : '');
+      const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(cn.local, r.moneda) : cop.format(cn.cop);
       tot.append(tl, tv);
-      if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(r.comision); tot.appendChild(te); }
+      if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(cn.cop); tot.appendChild(te); }
       d.appendChild(tot);
+      // Nombre de la persona proveedora (sale en el comprobante); se guarda en Config!J:K
+      {
+        const fn = document.createElement('div'); fn.className = 'rc-tasa-ed rc-prov';
+        const inN = document.createElement('input'); inN.className = 'ag-in'; inN.placeholder = 'Nombre del proveedor de ' + r.pais; inN.value = nombreProv(r.pais); inN.setAttribute('aria-label', 'Nombre del proveedor de ' + r.pais);
+        const okN = document.createElement('button'); okN.type = 'button'; okN.className = 'ag-btn'; okN.textContent = 'Guardar nombre';
+        const msgN = document.createElement('small'); msgN.className = 'rc-tasa-msg';
+        okN.addEventListener('click', async () => {
+          const nom = inN.value.trim(); okN.disabled = true; msgN.textContent = 'Guardando…';
+          try {
+            const C = dash.data('config'); const filasC = C.status === 'ok' ? C.data.filter((c) => c.tipo === 'proveedor') : [];
+            const ya = filasC.find((c) => sinTilde(c.rol) === sinTilde(r.pais));
+            const fila = ya ? ya.fila : Math.max(1, ...filasC.map((c) => c.fila)) + 1;
+            await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
+            await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? r.pais : '', nom]] });
+            msgN.textContent = nom ? 'Listo: el comprobante saldrá a nombre de ' + nom + '.' : 'Nombre borrado.'; dash.refresh('config');
+          } catch (e) { msgN.textContent = textoError(e); }
+          okN.disabled = false;
+        });
+        fn.append(inN, okN, msgN); d.appendChild(fn);
+      }
       botonesComprobante(d, r);
       rc.appendChild(d);
     });

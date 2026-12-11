@@ -176,7 +176,7 @@
       const titulos = ((meta && meta.sheets) || []).map((s) => s.properties && s.properties.title).filter(Boolean);
       const porProductos = Object.fromEntries(leerPaises(answer).filter((p) => p.hoja).map((p) => [p.hoja, p]));
       const config = titulos.map((t) => ({ hoja: t, ...(infoPestana(t) || porProductos[t] || {}) })).filter((p) => p.pais);
-      const cols = ['hoja', 'fila', 'producto', 'pais', 'moneda', 'fecha', 'valor_local', 'ad_id'];
+      const cols = ['hoja', 'fila', 'producto', 'pais', 'moneda', 'fecha', 'valor_local', 'ad_id', 'sobrante'];
       if (!config.length) return { columns: cols, rows: [] };
       const ref = (h) => "'" + h.replace(/'/g, "''") + "'";
       const a = comoObjeto(await call('get_spreadsheet', {
@@ -194,11 +194,11 @@
         const filasH = ((hoja.data && hoja.data[0] && hoja.data[0].rowData) || []).map((r) => ((r && r.values) || []).map((x) => (x && x.formattedValue) || ''));
         const enc = (filasH[0] || []).map((x) => String(x).trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
         const col = (ops, def) => { for (const o of ops) { const k = enc.indexOf(o); if (k >= 0) return k; } return def; };
-        const cF = col(['FECHA'], 2), cV = col(['PAGO DEPURADO', 'VALOR', 'PAGO'], 4), cA = col(['AD ID', 'AD_ID', 'ADID'], 6);
+        const cF = col(['FECHA'], 2), cV = col(['PAGO DEPURADO', 'VALOR', 'PAGO'], 4), cA = col(['AD ID', 'AD_ID', 'ADID'], 6), cN = col(['NOMBRE'], 1);
         filasH.slice(1).forEach((r, k) => {
           if (!String(r[cF] || '').trim() && !String(r[cV] || '').trim()) return;
           const ad = String(r[cA] || '').replace(/\D/g, '');
-          filas.push({ hoja: titulo, fila: k + 2, producto: info.producto, pais: info.pais, moneda: String(info.moneda || '').toUpperCase(), fecha: leerFecha(r[cF]), valor_local: leerValor(r[cV]), ad_id: ad.length >= 10 ? ad : '' });
+          filas.push({ hoja: titulo, fila: k + 2, producto: info.producto, pais: info.pais, moneda: String(info.moneda || '').toUpperCase(), fecha: leerFecha(r[cF]), valor_local: leerValor(r[cV]), ad_id: ad.length >= 10 ? ad : '', sobrante: /^\s*sobrante\s*$/i.test(String(r[cN] || '')) });
         });
       });
       return { columns: cols, rows: filas };
@@ -235,6 +235,8 @@
         else filas.push({ tipo: 'porcentaje', parametro: a, nombre: a, valor: leerValor(r[1]), rol: '', correo: '', nota: String(r[2] || ''), fila });
       });
       // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
+      // Nombre de la persona proveedora de cada país: Config!J (país) y K (nombre); J1:K1 son los títulos
+      v.slice(1).forEach((r, i) => { const pa = String(r[9] || '').trim(), no = String(r[10] || '').trim(); if (pa && no) filas.push({ tipo: 'proveedor', parametro: 'prov:' + pa, nombre: no, valor: null, rol: pa, correo: '', nota: 'Config!J' + (i + 2), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '' }); });
       filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
       return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo'], rows: filas };
     },
@@ -423,7 +425,7 @@
         const a = anuncios[v.ad_id];
         // El país de la venta es SIEMPRE la pestaña del Excel donde está (igual que el cierre); el anuncio solo dice de qué campaña vino
         if (a) niveles(v.ad_id, v.pais).forEach((x) => { x.ventas_n += 1; x.ventas_cop += v.valor_cop; sumarLocal(x, v); });
-        else niveles(null, v.pais).forEach((x) => { x.sin_atrib_n += 1; x.sin_atrib_cop += v.valor_cop; sumarLocal(x, v); });
+        else niveles(null, v.pais).forEach((x) => { if (!v.sobrante) x.sin_atrib_n += 1; x.sin_atrib_cop += v.valor_cop; sumarLocal(x, v); });
       });
       const filasR = Object.values(g).map((x) => {
         const ventas = Math.round(x.ventas_cop + x.sin_atrib_cop);
@@ -492,7 +494,7 @@
       ventas_cop.filter((v) => v.valor_cop && v.fecha >= min && v.fecha <= max).forEach((v) => {
         const a = adInfo[v.ad_id];
         const p = v.pais; // país = pestaña del Excel
-        todos(v.fecha, a ? v.ad_id : null, p, 'ventas_n', 1);
+        if (!v.sobrante) todos(v.fecha, a ? v.ad_id : null, p, 'ventas_n', 1);
         todos(v.fecha, a ? v.ad_id : null, p, 'ventas_cop', v.valor_cop);
         if (a) todos(v.fecha, v.ad_id, p, 'ventas_atrib_n', 1);
       });
@@ -765,7 +767,7 @@
           paises.forEach((x) => { porPais[x.pais] = { pais: x.pais, gasto: 0, ventas_local: 0, ventas_n: 0, conversaciones: 0 }; });
           const pp = (k) => (porPais[k] = porPais[k] || { pais: k, gasto: 0, ventas_local: 0, ventas_n: 0, conversaciones: 0 });
           meta_dias.filter((r) => enP(r.fecha)).forEach((r) => { const x = pp(paisDe(r.campana)); x.gasto += r.gasto; x.conversaciones += r.conversaciones; });
-          ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && enP(v.fecha)).forEach((v) => { const x = pp(v.pais); x.ventas_local += v.valor_local; x.ventas_n += 1; const q = quincenaDe(v.fecha).periodo; x.porQ = x.porQ || {}; x.porQ[q] = (x.porQ[q] || 0) + v.valor_local; });
+          ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && enP(v.fecha)).forEach((v) => { const x = pp(v.pais); x.ventas_local += v.valor_local; if (v.sobrante) x.sobrante_local = (x.sobrante_local || 0) + v.valor_local; else x.ventas_n += 1; const q = quincenaDe(v.fecha).periodo; x.porQ = x.porQ || {}; x.porQ[q] = (x.porQ[q] || 0) + v.valor_local; });
           const gs = gastos.filter((g) => enP(g.fecha));
           const gastoPais = {};
           gs.forEach((g) => { gastoPais[g.pais] = (gastoPais[g.pais] || 0) + g.valor; if (g.pais !== 'General') pp(g.pais); });
@@ -800,10 +802,10 @@
             const nom_p = Math.round((base_p * P_TRAB) / 100), emp_p = Math.round((base_p * P_EMP) / 100);
             const diez_p = Math.round((Math.max(util - com - nom_p, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedor y trabajadoras
             const resto_p = util - com - nom_p - emp_p - diez_p;
-            if (x.gasto || x.ventas_n || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
+            if (x.gasto || x.ventas_n || x.sobrante_local || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
               gastos: g_p, utilidad_total: util, utilidad_final: ut_fin, proveedores: com, pct_trab: P_TRAB, nomina: nom_p, pct_emp: P_EMP, empresa: emp_p, pct_diezmo: P_DIEZ, diezmo: diez_p, pct_s1: S1, pct_s2: S2, socio1: Math.round((resto_p * S1) / 100), socio2: Math.round((resto_p * S2) / 100),
               rentabilidad: pauta_iva > 0 ? Math.round((util / pauta_iva) * 1000) / 10 : null, roas: x.gasto > 0 ? Math.round((ventasCop / (x.gasto * IVA)) * 100) / 100 : null,
-              moneda, tasa, tasa_real, tasa_auto, tasa_manual: !!manual, tasa_quien: manual ? manual.quien : '', fecha_tasa: fCierre, colchon_tasa: colchonTasa(), ventas_local, pauta_local, gastos_local, utilidad_local, comision_local, utilidad_final_local: utilidad_local === null ? null : r2(utilidad_local - comision_local) });
+              moneda, tasa, tasa_real, tasa_auto, tasa_manual: !!manual, tasa_quien: manual ? manual.quien : '', fecha_tasa: fCierre, colchon_tasa: colchonTasa(), ventas_local, sobrante_local: r2(x.sobrante_local || 0), pauta_local, gastos_local, utilidad_local, comision_local, utilidad_final_local: utilidad_local === null ? null : r2(utilidad_local - comision_local) });
           });
           const gasto_total = Math.round(gs.reduce((s, g) => s + g.valor, 0));
           const util_total = util_p - gasto_total;
