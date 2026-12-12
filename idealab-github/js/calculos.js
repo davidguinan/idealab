@@ -231,7 +231,7 @@
         if (/^equipo/i.test(a)) { seccion = 'equipo'; return; }
         if (/^trabajadores$/i.test(a)) { seccion = 'trabajador'; return; }
         if (seccion === 'equipo') filas.push({ tipo: 'equipo', parametro: 'equipo:' + a, nombre: a, valor: null, rol: String(r[1] || ''), correo: String(r[2] || ''), nota: '', fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
-        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
+        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1] === 0 ? '0' : r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
         else filas.push({ tipo: 'porcentaje', parametro: a, nombre: a, valor: leerValor(r[1]), rol: '', correo: '', nota: String(r[2] || ''), fila });
       });
       // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
@@ -744,8 +744,10 @@
         const tasaAl = (mon, f, real) => { if (mon === 'COP') return 1; const d = fechasT.filter((x) => x <= f).reverse().find((x) => { const t = tasas.find((y) => y.fecha === x); return t && t[mon]; }); const t = d && tasas.find((y) => y.fecha === d); return t ? (real ? t[mon + '_real'] || t[mon] : t[mon]) : null; };
         const r2 = (n) => Math.round(n * 100) / 100;
         const P_PROV = pct(config, /proveedor/i, 10), P_TRAB0 = pct(config, /trabajador/i, 15), P_EMP = pct(config, /empresa/i, 10), P_DIEZ = pct(config, /diezmo/i, 10);
-        const trabajadores = config.filter((c) => c.tipo === 'trabajador' && c.valor > 0);
-        const P_TRAB = trabajadores.length ? Math.round(trabajadores.reduce((x, c) => x + c.valor, 0) * 100) / 100 : P_TRAB0;
+        // Un trabajador en 0 % (no trabajó ese mes) sigue en la lista pero no cobra; si todos están en 0 %, la nómina es 0
+        const listaTrab = config.filter((c) => c.tipo === 'trabajador' && c.valor !== null);
+        const trabajadores = listaTrab.filter((c) => c.valor > 0);
+        const P_TRAB = listaTrab.length ? Math.round(trabajadores.reduce((x, c) => x + c.valor, 0) * 100) / 100 : P_TRAB0;
         const pagos = [];
         const socios = config.filter((c) => c.tipo === 'porcentaje' && /^socio/i.test(c.parametro));
         const S1 = socios[0] ? socios[0].valor : 50, S2 = socios[1] ? socios[1].valor : 50;

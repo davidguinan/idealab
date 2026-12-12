@@ -2656,7 +2656,7 @@
     tabla($('t-trab'), [['nombre', 'Trabajador'], ['valor', '% de pago', 'num'], ['nota', 'Nota'], ['creativos', 'Acceso a Creativos'], ['acciones', '']], trabs, {
       key: 'parametro',
       celda: (td, c, f) => {
-        if (c === 'valor') { td.textContent = f.valor === null ? '—' : num.format(f.valor) + '%'; return true; }
+        if (c === 'valor') { td.textContent = f.valor === null ? '—' : num.format(f.valor) + '%' + (f.valor === 0 ? ' · no cobra' : ''); return true; }
         if (c === 'creativos') { const sp = document.createElement('span'); const ok = f.usuario_cr && f.huella_cr; sp.className = 'ag-pill ' + (ok ? 'r-Escalar' : 'r-Sin'); sp.textContent = ok ? 'Usuario: ' + f.usuario_cr : f.usuario_cr ? 'Falta la clave' : 'Sin acceso'; td.appendChild(sp); if (f.apodo) { const ap = document.createElement('div'); ap.className = 'f-nota'; ap.textContent = 'Saludo: Hola, ' + f.apodo; td.appendChild(ap); } return true; }
         if (c !== 'acciones') return false;
         const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'ag-x'; ed.textContent = 'Editar'; ed.style.marginRight = '12px';
@@ -2896,7 +2896,7 @@
   $('w-guardar').addEventListener('click', async (ev) => {
     const nombre = $('w-nombre').value.trim(), pctW = Number($('w-pct').value);
     if (!nombre) { avisar('w-msg', 'Escribe el nombre del trabajador.', false); return; }
-    if (!Number.isFinite(pctW) || pctW <= 0 || pctW > 100) { avisar('w-msg', 'El % de pago debe ser mayor a 0 y máximo 100.', false); return; }
+    if ($('w-pct').value.trim() === '' || !Number.isFinite(pctW) || pctW < 0 || pctW > 100) { avisar('w-msg', 'Escribe el % de pago, de 0 a 100 (0 si este mes no trabajó).', false); return; }
     const C = dash.data('config');
     const otros = C.status === 'ok' ? C.data.filter((r) => r.tipo === 'trabajador' && (!trabEdicion || r.fila !== trabEdicion.fila)) : [];
     const emp = C.status === 'ok' ? (C.data.find((r) => r.tipo === 'porcentaje' && /empresa/i.test(r.parametro)) || {}).valor || 0 : 0;
@@ -2913,7 +2913,7 @@
       const fila = [nombre, pctW, $('w-nota').value.trim(), usuario, huella, $('w-apodo').value.trim() || sugerirApodo(nombre)];
       if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':F' + trabEdicion.fila, values: [fila] });
       else await escribir('append_values', { range: 'Config!A12:F12', values: [fila] });
-      avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
+      avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (pctW === 0 ? ' (este periodo no cobra)' : '') + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
       limpiarTrab();
       dash.refresh('config');
     } catch (e) { avisar('w-msg', textoError(e), false); }
