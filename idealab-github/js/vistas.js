@@ -180,8 +180,8 @@
       return { ...d, gasto_iva: giva, ventas_v: Math.round(v), ganancia: Number(d.ganancia) || 0, roas: d.roas === null || d.roas === undefined || !(giva > 0) ? null : Number(d.roas) };
     });
     const W = Math.max(caja.clientWidth, 300);
-    const H1 = alto || 280, H2 = 104, GAP = 18, H = H1 + GAP + H2;
-    const m = { t: 26, r: 16, b: 26, l: 58 };
+    const H1 = alto || 280, H2 = 132, GAP = 20, H = H1 + GAP + H2;
+    const m = { t: 26, r: 16, b: 26, l: 66 };
     const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
     const x = d3.scaleBand(dias.map((d) => d.fecha), [m.l, W - m.r]).padding(0.22);
     const paso = x.step(), cabe = paso >= 34, cabeR = paso >= 30;
@@ -215,11 +215,8 @@
     const rmax = Math.max(2.5, d3.max(dias, (d) => d.roas || 0) || 0);
     const y2 = d3.scaleLinear([0, rmax * (cabeR ? 1.12 : 1)], [b2, t2 + 14]).nice();
     svg.append('text').attr('x', m.l).attr('y', t2 + 4).attr('fill', muted).attr('font-size', 11).attr('font-weight', 600).text('ROAS del día (ventas ÷ pauta con IVA)');
-    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).tickValues([0, 1.1, 2].filter((v) => v <= y2.domain()[1])).tickFormat((v) => dec.format(v) + 'x').tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
-    [[2, '#A3E635', 'meta 2,0'], [1.1, '#FB7185', 'apagar ≤ 1,1']].forEach(([v, c, t]) => {
-      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(v)).attr('y2', y2(v)).attr('stroke', c).attr('stroke-opacity', 0.45).attr('stroke-dasharray', '4 4');
-      svg.append('text').attr('x', W - m.r).attr('y', y2(v) - 3).attr('text-anchor', 'end').attr('font-size', 9.5).attr('style', 'fill:' + c + ';opacity:.85').text(t);
-    });
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).tickValues([0, 1.1, 2].filter((v) => v <= y2.domain()[1])).tickFormat((v) => (v === 2 ? 'meta 2,0' : v === 1.1 ? 'apagar 1,1' : '0')).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove()).call((g) => g.selectAll('text').attr('style', (v) => (v === 2 ? 'fill:#A3E635' : v === 1.1 ? 'fill:#FB7185' : '')));
+    [[2, '#A3E635'], [1.1, '#FB7185']].forEach(([v, c]) => svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(v)).attr('y2', y2(v)).attr('stroke', c).attr('stroke-opacity', 0.45).attr('stroke-dasharray', '4 4'));
     svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', b2).attr('y2', b2).attr('stroke', linea0);
     const colR = (r) => (r >= 2 ? '#A3E635' : r <= 1.1 ? '#FB7185' : tc('#E8EDF7'));
     const cxOf = (d) => x(d.fecha) + x.bandwidth() / 2;
