@@ -571,7 +571,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <div class="ag-card" style="margin-top:14px">
         <h2>Trabajadores</h2>
         <p class="ag-note" id="trab-nota">Cada trabajador cobra su % de la utilidad del periodo. La nómina total es la suma de esos %.</p>
-        <p class="ag-note">Si alguien <b>empieza a mitad de mes</b>, pon su fecha en «Empezó a trabajar»: ese mes cobra su mismo % pero solo de la utilidad desde ese día hasta el cierre. Desde el mes siguiente cobra el mes completo.</p>
+        <p class="ag-note">Si alguien <b>empieza a mitad de mes</b>, pon su fecha en «Empezó a trabajar»: ese mes cobra su mismo % pero solo de la utilidad desde ese día hasta el cierre. Desde el mes siguiente cobra el mes completo. Si <b>se retira</b>, pon su «Fecha de salida»: ese mes cobra solo hasta ese día y después ya no cobra.</p>
         <p class="ag-note">Si le pones <b>usuario y clave para Creativos</b>, esa persona puede entrar a la app y solo verá el área de Creativos; lo que suba queda a su nombre. Para quitarle el acceso, edítala y borra el usuario.</p>
         <div class="ag-scroll"><table class="ag-table" id="t-trab" data-source="config" data-row-key="parametro"></table></div>
         <p class="ag-empty" id="trab-vacio" hidden>Todavía no hay trabajadores. Mientras tanto la nómina usa el % de «Trabajadoras» de arriba.</p>
@@ -579,6 +579,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <label>Nombre<input class="ag-in" id="w-nombre" placeholder="Nombre del trabajador"></label>
           <label>% de pago (de la utilidad)<input class="ag-in" type="number" id="w-pct" min="0" max="100" step="0.5" placeholder="0 si no trabajó"></label>
           <label>Empezó a trabajar <span class="w-op">(si entró a mitad de mes)</span><input class="ag-in" type="date" id="w-desde"></label>
+          <label>Fecha de salida <span class="w-op">(si se retira)</span><input class="ag-in" type="date" id="w-hasta"></label>
           <label>Nota<input class="ag-in" id="w-nota" placeholder="Cargo, cuenta…"></label>
           <label>Usuario para Creativos <span class="w-op">(opcional)</span><input class="ag-in" id="w-usuario" placeholder="ej. natalia" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
           <label>Clave para Creativos <span class="w-op" id="w-clave-op">(opcional)</span><input class="ag-in" id="w-clave" type="text" placeholder="mínimo 6 caracteres" autocomplete="off" spellcheck="false"></label>

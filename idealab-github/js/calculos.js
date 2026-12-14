@@ -231,14 +231,14 @@
         if (/^equipo/i.test(a)) { seccion = 'equipo'; return; }
         if (/^trabajadores$/i.test(a)) { seccion = 'trabajador'; return; }
         if (seccion === 'equipo') filas.push({ tipo: 'equipo', parametro: 'equipo:' + a, nombre: a, valor: null, rol: String(r[1] || ''), correo: String(r[2] || ''), nota: '', fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
-        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1] === 0 ? '0' : r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim(), desde: leerFecha(String(r[6] || '').replace(/^'/, '')) || '' });
+        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1] === 0 ? '0' : r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim(), desde: leerFecha(String(r[6] || '').replace(/^'/, '')) || '', hasta: leerFecha(String(r[7] || '').replace(/^'/, '')) || '' });
         else filas.push({ tipo: 'porcentaje', parametro: a, nombre: a, valor: leerValor(r[1]), rol: '', correo: '', nota: String(r[2] || ''), fila });
       });
       // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
       // Nombre de la persona proveedora de cada país: Config!J (país) y K (nombre); J1:K1 son los títulos
       v.slice(1).forEach((r, i) => { const pa = String(r[9] || '').trim(), no = String(r[10] || '').trim(); if (pa && no) filas.push({ tipo: 'proveedor', parametro: 'prov:' + pa, nombre: no, valor: null, rol: pa, correo: '', nota: 'Config!J' + (i + 2), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '' }); });
       filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
-      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde'], rows: filas };
+      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde', 'hasta'], rows: filas };
     },
   });
   dash.loader('historial', {
@@ -826,18 +826,19 @@
             return u - Math.round(gastos.filter((g) => en(g.fecha)).reduce((a, g) => a + g.valor, 0));
           };
           // Cada trabajador cobra su % de la utilidad de los días que trabajó en el periodo:
-          // si empezó después del día 1, solo desde su fecha de inicio hasta el cierre (no del mes completo).
+          // si empezó después del día 1 o se retiró antes del cierre, solo de los días entre su inicio y su salida.
           const pagosP = trabajadores.map((w) => {
             const ini = w.desde && w.desde > p.desde ? w.desde : p.desde;
-            if (ini > p.hasta) return { w, ini, base_w: 0, pago: 0 };
-            const base_w = ini === p.desde ? base : Math.max(utilTramo(ini, p.hasta), 0);
-            return { w, ini, base_w, pago: Math.round((base_w * w.valor) / 100) };
+            const fin = w.hasta && w.hasta < p.hasta ? w.hasta : p.hasta;
+            if (ini > fin) return { w, ini, fin, base_w: 0, pago: 0 };
+            const base_w = ini === p.desde && fin === p.hasta ? base : Math.max(utilTramo(ini, fin), 0);
+            return { w, ini, fin, base_w, pago: Math.round((base_w * w.valor) / 100) };
           });
           const nominaLlena = Math.round((base * P_TRAB) / 100);
           const nomina = trabajadores.length ? pagosP.reduce((a, x) => a + x.pago, 0) : listaTrab.length ? 0 : nominaLlena;
           const empresa = Math.round((base * P_EMP) / 100);
           const diezmo = Math.round((Math.max(util_total - prov - nomina, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedores y trabajadoras
-          pagosP.forEach(({ w, ini, base_w, pago }) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago, desde: ini > p.desde ? ini : '', base: base_w }));
+          pagosP.forEach(({ w, ini, fin, base_w, pago }) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago, desde: ini > p.desde ? ini : '', hasta: fin < p.hasta ? fin : '', fuera: ini > fin, base: base_w }));
           // Los cierres por país reparten la nómina real en la misma proporción
           if (nomina !== nominaLlena) {
             const fac = nominaLlena > 0 ? nomina / nominaLlena : 0;
