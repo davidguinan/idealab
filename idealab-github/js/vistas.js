@@ -244,6 +244,7 @@
 
     const R = dash.data('resumen'), okR = R.status === 'ok';
     const filas = okR ? R.data : [];
+    if (okR) { try { aplicarReglasDavid(filas); } catch (e) { console.warn('reglas', e); } }
     const paises = dash.data('paises').status === 'ok' ? dash.data('paises').data : [];
     // Orden fijo de países en todas las pestañas y productos (los que no estén en la lista van al final, en orden alfabético)
     const ORDEN_FIJO = ['Colombia', 'Chile', 'México', 'Argentina', 'Venezuela', 'España'];
@@ -561,6 +562,58 @@
     });
   };
 
+  // ---------- Reglas de David para decidir qué hacer con cada campaña (día a día, no el promedio del rango) ----------
+  // Apagar: ROAS ≤ 1,1 los últimos 3 días con gasto (sea testeo o escala).
+  // Escalar: testeo con ROAS ≥ 2 los últimos 2 días · Subir presupuesto: escala (ESC en el nombre) con ROAS ≥ 2 los últimos 2 días.
+  // Si no, Mantener. Hoy solo cuenta desde el cierre de las 9 p. m. (antes el día va a medias).
+  const REGLA_APAGAR = 1.1, REGLA_ESCALAR = 2, DIAS_APAGAR = 3, DIAS_ESCALAR = 2;
+  const esEscala = (nombre) => /(^|[_\s-])ESC/i.test(nombre || '');
+  let idxReglas = null, idxReglasFirma = '';
+  const indiceDias = () => {
+    const D = dash.data('meta_dias'), V = dash.data('ventas_cop');
+    if (D.status !== 'ok' || V.status !== 'ok') return null;
+    const firma = D.data.length + '|' + V.data.length + '|' + HOY;
+    if (idxReglas && idxReglasFirma === firma) return idxReglas;
+    const adCamp = {}, porCamp = {};
+    D.data.forEach((r) => {
+      adCamp[r.ad_id] = r.campana_id;
+      const c = (porCamp[r.campana_id] = porCamp[r.campana_id] || {}); const x = (c[r.fecha] = c[r.fecha] || { gasto: 0, ventas_cop: 0, ventas_n: 0 });
+      x.gasto += Number(r.gasto) || 0;
+    });
+    V.data.forEach((v) => {
+      const cid = v.ad_id && adCamp[v.ad_id]; if (!cid || !v.valor_cop) return;
+      const x = (porCamp[cid][v.fecha] = porCamp[cid][v.fecha] || { gasto: 0, ventas_cop: 0, ventas_n: 0 }); x.ventas_cop += v.valor_cop; x.ventas_n += 1;
+    });
+    idxReglas = porCamp; idxReglasFirma = firma; return porCamp;
+  };
+  const reglaDavid = (campId, nombre) => {
+    const idx = indiceDias(); if (!idx) return null;
+    const dias = idx[campId] || {};
+    const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', hour12: false }).format(new Date()));
+    const serie = Object.keys(dias).filter((d) => dias[d].gasto > 0 && (d < HOY || (d === HOY && hora >= 21))).sort()
+      .map((d) => { const g = dias[d].gasto * 1.19; return { fecha: d, roas: Math.round((dias[d].ventas_cop / g) * 100) / 100 }; });
+    const ult = (n) => serie.slice(-n);
+    const esc = esEscala(nombre);
+    const txt = ult(4).map((d) => fCorta(d.fecha) + ' ' + dec.format(d.roas)).join(' · ');
+    let accion = 'Mantener', porque;
+    if (serie.length < DIAS_ESCALAR) { accion = 'Datos insuficientes'; porque = 'Lleva menos de ' + DIAS_ESCALAR + ' días cerrados con gasto.'; }
+    else if (serie.length >= DIAS_APAGAR && ult(DIAS_APAGAR).every((d) => d.roas <= REGLA_APAGAR)) { accion = 'Apagar'; porque = DIAS_APAGAR + ' días seguidos con ROAS ≤ 1,1.'; }
+    else if (ult(DIAS_ESCALAR).every((d) => d.roas >= REGLA_ESCALAR)) { accion = esc ? 'Subir presupuesto' : 'Escalar'; porque = DIAS_ESCALAR + ' días seguidos con ROAS ≥ 2' + (esc ? ' (es escala: subir presupuesto).' : ' (es testeo: crear la escala).'); }
+    else {
+      let malos = 0; for (let i = serie.length - 1; i >= 0 && serie[i].roas <= REGLA_APAGAR; i--) malos++;
+      porque = malos ? malos + ' día' + (malos > 1 ? 's' : '') + ' seguido' + (malos > 1 ? 's' : '') + ' con ROAS ≤ 1,1: si llega a 3, apagar.' : 'No cumple 3 días ≤ 1,1 ni 2 días ≥ 2.';
+    }
+    return { accion, porque, racha: txt, tipo: esc ? 'Escala' : 'Testeo' };
+  };
+  // Pone la acción según las reglas en cada campaña (y guarda el porqué para mostrarlo al pasar el mouse)
+  const aplicarReglasDavid = (filas) => {
+    filas.forEach((f) => {
+      if (f.nivel !== 'campana' || !f.campana_id) return;
+      const r = reglaDavid(f.campana_id, f.nombre); if (!r) return;
+      f.recomendacion = r.accion; f.regla_porque = r.porque; f.regla_racha = r.racha; f.tipo_camp = r.tipo;
+    });
+  };
+
   // ---------- Evaluar cada anuncio de una campaña en las fechas que elijas (por ejemplo, un testeo del 3 al 14 de nov) ----------
   // Los datos se piden en vivo a Meta para ese rango exacto (no se estiman) y las ventas se cruzan por Ad ID.
   const evalAds = {}; // campana_id → { desde, hasta, estado: 'cargando'|'ok'|'error', filas, avisos, hora, msg }
@@ -617,7 +670,7 @@
     const serie = dias.filter((d) => d.fecha >= ini && d.fecha <= fin);
     const h = document.createElement('div'); h.className = 'cd-h';
     const t1 = document.createElement('b'); t1.textContent = 'Día a día · ' + a.nombre;
-    const t2 = document.createElement('span'); t2.textContent = fLarga(ini) + ' al ' + fLarga(fin) + ' · Ad ID ' + a.ad_id;
+    const t2 = document.createElement('span'); t2.textContent = fLarga(ini) + ' al ' + fLarga(fin) + (a.escala ? ' · escala completa: ' + a.ads.length + ' anuncios sumados (' + a.ads.map((x) => x.ad_id).join(', ') + ')' : ' · Ad ID ' + a.ad_id);
     h.append(t1, t2); box.appendChild(h);
     if (serie.length > 1) {
       const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
@@ -669,7 +722,26 @@
     if (st.estado === 'error') { const p = document.createElement('p'); p.className = 'ag-msg err'; p.textContent = 'No se pudo consultar a Meta: ' + st.msg + '. No muestro números para no darte datos incompletos; inténtalo de nuevo.'; box.appendChild(p); return; }
     if (st.avisos && st.avisos.length) { const p = document.createElement('p'); p.className = 'ea-aviso'; p.textContent = '⚠ Datos posiblemente incompletos: ' + st.avisos.join(' · '); box.appendChild(p); }
     const res = document.createElement('p'); res.className = 'ag-note';
-    const rs = st.filas;
+    // Escalas: varios anuncios con el mismo nombre (mismo creativo, distinto Ad ID) se ven como UNA escala, con su día a día completo
+    const unir = (lista) => {
+      const grupos = {}; lista.forEach((a) => { (grupos[a.nombre] = grupos[a.nombre] || []).push(a); });
+      return Object.entries(grupos).map(([nom, g]) => {
+        if (g.length === 1) return g[0];
+        const porDia = {}, dias = new Set();
+        g.forEach((a) => Object.entries(a.porDia || {}).forEach(([d, x]) => { const y = (porDia[d] = porDia[d] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 }); y.gasto += x.gasto; y.conversaciones += x.conversaciones; y.ventas_n += x.ventas_n; y.ventas_cop += x.ventas_cop; if (x.gasto > 0) dias.add(d); }));
+        const sum = (k) => g.reduce((t, a) => t + (a[k] || 0), 0);
+        const giva = sum('gasto_iva'), vc = sum('ventas_cop'), vn = sum('ventas_n'), cv = sum('conversaciones');
+        const prim = g.map((a) => a.primero).filter(Boolean).sort()[0] || null, ult = g.map((a) => a.ultimo).filter(Boolean).sort().pop() || null;
+        const roas = giva > 0 ? Math.round((vc / giva) * 100) / 100 : null;
+        return { clave: 'esc|' + nom, ad_id: 'esc|' + nom, escala: true, ads: g, nombre: nom, conjunto: 'Escala completa · ' + g.length + ' anuncios', porDia, primero: prim, ultimo: ult, dias_n: dias.size, gasto: sum('gasto'), gasto_iva: giva, conversaciones: cv, ventas_n: vn, ventas_cop: vc, ganancia: vc - giva, roas, pct_conv: cv > 0 ? Math.round((vn / cv) * 1000) / 10 : null, costo_conv: cv > 0 ? Math.round(giva / cv) : null, costo_compra: vn > 0 ? Math.round(giva / vn) : null, recomendacion: f.recomendacion || g[0].recomendacion };
+      }).sort((a, b) => b.gasto - a.gasto);
+    };
+    const hayEscala = new Set(st.filas.map((a) => a.nombre)).size < st.filas.length;
+    const rs = hayEscala && !st.separados ? unir(st.filas) : st.filas;
+    if (hayEscala) {
+      const tg = document.createElement('button'); tg.type = 'button'; tg.className = 'ag-x'; tg.textContent = st.separados ? 'Ver la escala unificada' : 'Ver cada anuncio por separado';
+      tg.addEventListener('click', () => { st.separados = !st.separados; st.abierto = null; dibujar(); }); fila.appendChild(tg);
+    }
     if (!rs.length) { res.textContent = 'Ningún anuncio de esta campaña tuvo gasto del ' + fLarga(st.desde) + ' al ' + fLarga(st.hasta) + '.'; box.appendChild(res); return; }
     const conG = rs.filter((a) => a.gasto > 0), mejor = [...conG].sort((a, b) => (b.roas || 0) - (a.roas || 0))[0], peor = [...conG].sort((a, b) => (a.roas || 0) - (b.roas || 0))[0];
     res.textContent = 'Del ' + fLarga(st.desde) + ' al ' + fLarga(st.hasta) + ' (consultado a las ' + st.hora.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) + '): ' + num.format(conG.length) + ' anuncio' + (conG.length === 1 ? '' : 's') + ' con gasto.' + (mejor && conG.length > 1 ? ' Mejor: ' + mejor.nombre + ' (ROAS ' + fmt('roas', mejor.roas) + ', ' + num.format(mejor.ventas_n) + ' ventas).' : '') + (peor && peor !== mejor && conG.length > 1 ? ' Más flojo: ' + peor.nombre + ' (ROAS ' + fmt('roas', peor.roas) + ').' : '') + ' Solo cuentan las ventas que traen el Ad ID del anuncio. Toca un anuncio para ver su día a día.';
@@ -682,7 +754,7 @@
           const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-x ea-ad'; b.textContent = (st.abierto === a.ad_id ? '▾ ' : '▸ ') + a.nombre;
           b.title = 'Ver el día a día de este anuncio';
           b.addEventListener('click', () => { st.abierto = st.abierto === a.ad_id ? null : a.ad_id; dibujar(); });
-          const s = document.createElement('span'); s.className = 'ea-sub'; s.textContent = a.conjunto + ' · ' + a.ad_id + (a.primero ? ' · ' + fCorta(a.primero) + (a.ultimo !== a.primero ? '–' + fCorta(a.ultimo) : '') : ''); c.append(b, s); return true;
+          const s = document.createElement('span'); s.className = 'ea-sub'; s.textContent = a.conjunto + (a.escala ? '' : ' · ' + a.ad_id) + (a.primero ? ' · ' + fCorta(a.primero) + (a.ultimo !== a.primero ? '–' + fCorta(a.ultimo) : '') : ''); c.append(b, s); return true;
         }
         if (cc === 'recomendacion') { c.appendChild(pill(a.recomendacion)); return true; }
         return false;
@@ -705,13 +777,13 @@
     const soloAct = $('diag-estado').value === 'act';
     const camps = filas.filter((f) => f.nivel === 'campana' && (!paisSel || f.pais === paisSel) && (!soloAct || f.activa)).sort((a, b) => b.gasto - a.gasto);
     const chips = $('diag-chips'); chips.replaceChildren();
-    ['Escalar', 'Mantener', 'Bajar presupuesto', 'Apagar'].forEach((r) => { const s = pill(num.format(camps.filter((c) => c.recomendacion === r).length) + ' ' + r); chips.appendChild(s); });
+    ['Escalar', 'Subir presupuesto', 'Mantener', 'Apagar'].forEach((r) => { const s = pill(num.format(camps.filter((c) => c.recomendacion === r).length) + ' ' + r); chips.appendChild(s); });
     const t = $('t-campanas');
     if (!okR) { t.replaceChildren(); return; }
     const cols = [['nombre', 'Campaña'], ['pais', 'País'], ['estado_meta', 'Estado'], ['presupuesto', 'Presupuesto diario', 'num'], ['conversaciones', 'Conv.', 'num'], ['ventas_total_n', 'Ventas', 'num'], ['pct_conv', '% conv.', 'num'], ['costo_compra', 'Costo/compra', 'num'], ['gasto_iva', 'Pauta IVA', 'num'], ['ventas_total_local', 'Facturación local', 'num'], ['ventas_total_cop', 'Facturación COP', 'num'], ['ganancia', 'Utilidad', 'num'], ['roas', 'ROAS', 'num'], ['costo_conv', 'Costo/conv.', 'num'], ['recomendacion', 'Acción']];
     tabla(t, cols, camps, {
       celda: (td, c, f) => {
-        if (c === 'recomendacion') { td.appendChild(pill(f.recomendacion)); return true; }
+        if (c === 'recomendacion') { const pp = pill(f.recomendacion); if (f.regla_porque) pp.title = f.tipo_camp + ' · ' + f.regla_porque + (f.regla_racha ? ' ROAS por día: ' + f.regla_racha : ''); td.appendChild(pp); return true; }
         if (c === 'nombre') { const b = document.createElement('button'); b.className = 'ag-x'; b.type = 'button'; b.textContent = (abierta === f.clave ? '▾ ' : '▸ ') + f.nombre; b.addEventListener('click', () => { abierta = abierta === f.clave ? null : f.clave; horasCamp = abierta ? f.campana_id : ''; dibujar(); }); td.appendChild(b); return true; }
         if (c === 'estado_meta') { celdaEstado(td, f); return true; }
         if (c === 'ventas_total_local') { td.textContent = textoLocal(f); return true; }

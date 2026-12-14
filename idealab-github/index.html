@@ -182,7 +182,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <div class="ag-chips" style="margin-bottom:10px"><select class="ag-sel" id="diag-estado" aria-label="Estado en Meta"><option value="act">Solo activas en Meta</option><option value="todas">Todas con gasto</option></select><select class="ag-sel" id="diag-pais" aria-label="País"></select></div>
         <div class="ag-scroll" style="max-height:none"><table class="ag-table" id="t-campanas" data-source="resumen" data-row-key="clave"></table></div>
         <p class="ag-msg" id="pres-msg"></p>
-        <p class="ag-note" style="margin-top:10px">Regla: <b class="ag-pos">Escalar</b> ROAS ≥ 2,0 · <b class="ag-gold">Mantener</b> 1,8–2,0 · <b style="color:var(--ag-warn)">Bajar presupuesto</b> 1,0–1,8 · <b class="ag-neg">Apagar</b> menor a 1,0 (no cubre la pauta con IVA) con más de $20.000 de gasto. Nada se cambia solo.</p>
+        <p class="ag-note" style="margin-top:10px">Regla (día a día, días cerrados a las 9 p. m.): <b class="ag-neg">Apagar</b> ROAS ≤ 1,1 tres días seguidos · <b class="ag-pos">Escalar</b> testeo con ROAS ≥ 2,0 dos días seguidos · <b style="color:#38BDF8">Subir presupuesto</b> escala (ESC) con ROAS ≥ 2,0 dos días seguidos · <b class="ag-gold">Mantener</b> lo demás. Pasa el mouse por la acción para ver el ROAS de cada día. Nada se cambia solo.</p>
       </div>
       <div class="ag-card" style="margin-top:14px" id="horas-card">
         <div class="ag-top"><div><h2>Ventas por hora del día</h2><p class="ag-note" id="horas-nota">Del periodo elegido.</p></div>

@@ -953,3 +953,4 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .an-borrar { all: unset; cursor: pointer; font-size: 11.5px; color: var(--ag-muted); margin-top: 8px; display: inline-block; }
 .an-borrar:hover, .an-borrar[data-conf="1"] { color: var(--ag-bad); }
 .an-borrar:focus-visible { outline: 2px solid var(--ag-acc); outline-offset: 2px; border-radius: 4px; }
+.r-Subir { color: #38BDF8; border-color: rgba(56,189,248,.35); background: rgba(56,189,248,.08); }
