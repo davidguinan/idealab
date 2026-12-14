@@ -1597,7 +1597,8 @@
       res.appendChild(k);
     }
     // ---- Análisis del periodo: nombre de cada creativo con sus anuncios, pauta, ventas y ROAS (sin videos) ----
-    const sinPlata = window.idealabRol === 'creativos';
+    // Dinero (pauta, ventas, facturación, ROAS) solo para los socios Anthony y Alejandra; el resto ve hasta los días pautados
+    const sinPlata = !(window.idealabRol === 'socios' && /anthony|alejandra/i.test((window.idealabPersona && window.idealabPersona.nombre) || ''));
     const normCod = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^V(?=\d)/, 'VD').replace(/^IM(?=\d)/, 'IMG');
     const prodCamp = (c) => (/(^|[^A-Z0-9])HILO([^A-Z]|$)/i.test(c) ? 'hilo' : /(^|[^A-Z0-9])DEVO([^A-Z]|$)/i.test(c) ? 'peque' : /(^|[^A-Z0-9])PEQ(UE)?([^A-Z]|$)/i.test(c) ? 'viejo' : 'arte');
     const VA = dash.data('vida_ads'), hayVida = VA.status === 'ok';
@@ -1632,7 +1633,7 @@
     const tG = filasA.reduce((t, f) => t + f.giva, 0), tV = filasA.reduce((t, f) => t + f.cop, 0), tN = filasA.reduce((t, f) => t + (f.v ? f.v.n : 0), 0);
     const kp = document.createElement('div'); kp.className = 'crh-kpis';
     const kpi = (n, l, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; const b = document.createElement('b'); b.textContent = n; const sp = document.createElement('span'); sp.textContent = l; d.append(b, sp); kp.appendChild(d); };
-    kpi(hayVida ? num.format(nAds) : '—', 'anuncios usados');
+    kpi(hayVida ? num.format(nAds) : '—', 'anuncios montados en Meta');
     kpi(num.format(filasA.length), 'creativos pautados');
     kpi(num.format(cuenta('En testeo · sigue') + cuenta('Escalado · sigue')), 'siguen pautando', 'vivo');
     kpi(num.format(cuenta('Escalado · sigue') + cuenta('Escaló y se apagó')), 'escalaron', 'ok');
@@ -1642,7 +1643,7 @@
     if (!filasA.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún creativo salió a pautar en este periodo.'; grid.appendChild(e); return; }
     const sc = document.createElement('div'); sc.className = 'ag-scroll'; sc.style.maxHeight = 'none';
     const t = document.createElement('table'); t.className = 'ag-table crh-tabla'; sc.appendChild(t); grid.appendChild(sc);
-    const cols = [['Creativo', ''], ['Resultado', ''], ['Países y fechas', ''], ['Días', 'num'], ['Anuncios', 'num'], ...(sinPlata ? [] : [['Pauta IVA', 'num'], ['Ventas', 'num'], ['Facturación', 'num'], ['ROAS', 'num']]), ...(sinPlata ? [['Rendimiento', '']] : [])];
+    const cols = [['Creativo', ''], ['Resultado', ''], ['Países y fechas', ''], ['Días pautados', 'num'], ['Subido a Meta', 'num'], ...(sinPlata ? [] : [['Pauta IVA', 'num'], ['Ventas', 'num'], ['Facturación', 'num'], ['ROAS', 'num']])];
     const tr = t.createTHead().insertRow(); cols.forEach(([n, cl]) => { const th = document.createElement('th'); th.textContent = n; if (cl) th.className = cl; tr.appendChild(th); });
     const tb = t.createTBody();
     filasA.forEach(({ c, ps, v, est, giva, cop: fc, roas }) => {
@@ -1654,18 +1655,33 @@
       const td1 = r.insertCell(); const pe = document.createElement('span'); pe.className = 'crh-est ' + est[1]; pe.textContent = est[0]; td1.appendChild(pe);
       const td2 = r.insertCell(); const pl = document.createElement('div'); pl.className = 'crh-ps';
       ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + (p.f ? crhF(p.f) : '—') + ' – ' + (p.fin ? crhF(p.fin) : 'sigue'); if (!p.fin) x.className = 'vivo'; pl.appendChild(x); }); td2.appendChild(pl);
-      const td3 = r.insertCell(); td3.className = 'num'; td3.textContent = v ? num.format(v.dias.size) : '—';
-      const td4 = r.insertCell(); td4.className = 'num'; td4.textContent = v ? num.format(v.ads.length) : '—';
-      if (v) td4.title = v.ads.map((a) => a.anuncio + ' · ' + a.campana + (a.activo ? ' (activo)' : ' (apagado)')).join('\n');
+      const td3 = r.insertCell(); td3.className = 'num';
+      if (v) td3.textContent = num.format(v.dias.size);
+      else { // Sin datos de Meta (ej. sesión de creativos): días entre su inicio y su fin dentro del periodo
+        const dset = new Set(); ps.forEach((q) => { if (!q.f) return; let d0 = q.f > desde ? q.f : desde; const d1 = (q.fin || HOY) < hasta ? (q.fin || HOY) : hasta; for (; d0 <= d1; d0 = sumar(d0, 1)) dset.add(d0); });
+        td3.textContent = dset.size ? num.format(dset.size) : '—';
+      }
+      const td4 = r.insertCell(); td4.className = 'num';
+      if (v) {
+        const camps = new Set(v.ads.map((a) => a.campana_id || a.campana)), paisesN = new Set(v.ads.map((a) => a.pais)), activos = v.ads.filter((a) => a.activo).length;
+        const bb = document.createElement('b'); bb.textContent = num.format(v.ads.length) + (v.ads.length === 1 ? ' vez' : ' veces'); td4.appendChild(bb);
+        const sm = document.createElement('div'); sm.className = 'crh-sub'; sm.style.marginLeft = 'auto';
+        sm.textContent = 'en ' + num.format(camps.size) + (camps.size === 1 ? ' campaña' : ' campañas') + ' · ' + num.format(paisesN.size) + (paisesN.size === 1 ? ' país' : ' países') + (activos ? ' · ' + num.format(activos) + ' activo' + (activos === 1 ? '' : 's') : ' · todos apagados');
+        td4.appendChild(sm);
+        td4.title = v.ads.map((a) => a.campana + (a.activo ? ' (activo)' : ' (apagado)')).join('\n');
+      } else {
+        const cs = new Set(((c.rendimiento && c.rendimiento.paises) || []).flatMap((q) => q.campanas || []));
+        if (cs.size) { const bb = document.createElement('b'); bb.textContent = num.format(cs.size) + (cs.size === 1 ? ' campaña' : ' campañas'); td4.appendChild(bb); td4.title = [...cs].join('\n'); } else td4.textContent = '—';
+      }
       if (!sinPlata) {
         const c5 = r.insertCell(); c5.className = 'num'; c5.textContent = v ? cop.format(giva) : '—';
         const c6 = r.insertCell(); c6.className = 'num'; c6.textContent = v ? num.format(v.n) : '—';
         const c7 = r.insertCell(); c7.className = 'num'; c7.textContent = v ? cop.format(fc) : '—';
         const c8 = r.insertCell(); c8.className = 'num ' + (roas === null ? '' : roas >= 2 ? 'ag-pos' : roas <= 1.1 ? 'ag-neg' : ''); c8.textContent = roas === null ? '—' : dec.format(roas) + 'x';
-      } else { const c9 = r.insertCell(); c9.textContent = (c.rendimiento && (c.rendimiento.nivel || '')) || '—'; }
+      }
     });
     const nt = document.createElement('p'); nt.className = 'ag-note'; nt.style.marginTop = '8px';
-    nt.textContent = 'Cuenta todo lo que pautó en ' + rango + ', aunque se haya apagado en el testeo. «Anuncios» = anuncios de Meta que usaron ese creativo y gastaron en el periodo (pasa el mouse para ver cuáles). Pauta, ventas y ROAS son solo de los días del periodo, con las ventas atribuidas por AD ID en VEN 2026.';
+    nt.textContent = 'Cuenta todo lo que pautó en ' + rango + ', aunque se haya apagado en el testeo. «Subido a Meta» = cuántas veces se montó ese creativo como anuncio en el periodo: cada testeo, cada escala y cada duplicado en otro país cuenta una vez (pasa el mouse para ver en qué campañas).' + (sinPlata ? '' : ' Pauta, ventas y ROAS son solo de los días del periodo, con las ventas atribuidas por AD ID en VEN 2026.');
     grid.appendChild(nt);
   }
   ['crh-tipo', 'crh-per'].forEach((id) => $(id).addEventListener('change', () => { if (id === 'crh-tipo') $('crh-per').dataset.firma = ''; crhPlay = null; try { const C = dash.data('creativos'); if (C.status === 'ok') dibujarHistoricoCr(C.data, window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'); } catch (e) { console.error(e); } }));
