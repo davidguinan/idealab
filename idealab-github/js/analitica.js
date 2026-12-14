@@ -44,20 +44,25 @@
       nombre: 'Gaby', pestana: 'Campañas', rol: 'Analista de campañas de Meta Ads',
       fuente: 'Meta Ads, Meta_diario del dashboard y el libro de ventas VEN 2026', horario: 'Todos los días a las 9:30 p. m.',
       tareas: [
-        'Antes de comparar fija un corte (la hora en que empieza) y lee todo hasta esa hora, para no comparar datos de momentos distintos.',
+        'Fija un corte (la hora en que empieza) y vuelve a calcular AYER con las 24 horas completas: ventas y gasto después de las 9:30 p. m. sí cuentan.',
         'Primero verifica que los datos sean confiables: el gasto de Meta contra el del dashboard y las ventas del Excel contra las del dashboard, y avisa cualquier diferencia con su causa.',
         'Calcula cuánto gastó cada campaña con IVA incluido y cuánto vendió; ROAS por campaña y por país.',
         'Dice si cada campaña es ABO o CBO y cómo se comportó durante el día.',
-        'Apagar: cualquier campaña (testeo o escala) con ROAS de 1,1 o menos 3 días seguidos.',
-        'ROAS de 2,0 o más 2 días seguidos: aconseja subir presupuesto (testeo o escala). Testeo con ROAS de 2,0 o más 3 días seguidos: aconseja sacar la escala (duplicado con ESC). Si no, mantener.',
-        'Lleva la meta de diciembre: 10 millones para Alejandra (45 %) y 12,2 millones para Anthony (55 %), 22,2 millones netos para los socios al 31 de dic; cuánto va, cuánto falta y a qué ritmo diario hay que ir.',
+        'Apagar: ROAS ≤ 1,1 en los 2 últimos días completos (24 h) y hoy ≤ 1,1 hasta las 9:30 p. m.',
+        'Subir presupuesto: ROAS ≥ 2 en el último día completo y hoy ≥ 2 hasta las 9:30 p. m. Escalar (testeo → ESC): ROAS ≥ 2 en los 2 últimos días completos y hoy ≥ 2. Si no, mantener.',
+        'Detecta todos los cambios que ustedes hacen en las campañas (presupuestos, pausas, campañas nuevas, escalas), se los haya recomendado o no, y sigue qué pasó después para aprender.',
+        'Lleva la meta del mes para los socios: cuánto va, cuánto falta y a qué ritmo diario hay que ir.',
         'Dice qué creativos (VD) han funcionado y con qué ROAS, y aconseja qué anuncios subir para crecer la facturación.',
-        'Aprende de cada día: compara lo que pronosticó con lo que pasó y guarda lo aprendido para afinar los próximos avisos.',
+        'Aprende de cada día: compara lo que pronosticó con el cierre real de 24 h y te dice lo que aprendió en máximo 10 líneas.',
+        'Si a las 8 p. m. del día siguiente no le has dado retroalimentación, compara sola ese informe con el anterior y guarda lo aprendido.',
+        'Su informe se descarga en PDF de 3 páginas con «Descargar PDF».',
         'Solo recomienda: los cambios los hacen ustedes a mano para el día siguiente.',
       ],
     },
   };
   const ORDEN = ['luis', 'paula', 'jose', 'gaby'];
+  // Retroalimentación rápida: cada botón agrega una frase al cuadro (se puede completar antes de guardar)
+  const RAPIDA = [['👍 Bien así', 'Bien así, sigue igual.'], ['✂️ Muy largo', 'Muy largo: resume más y deja solo lo importante.'], ['➖ Sobra', 'Sobra: '], ['➕ Falta', 'Falta: '], ['⭐ Esto sí importa', 'Esto sí importa, dale prioridad: ']];
 
   let actual = AGENTES[LS.get('idealab_agente')] ? LS.get('idealab_agente') : 'luis';
   let datos = null, pendientes = {}, cargando = false, error = '', verPerfil = false, pidiendo = '', msgPedir = {}, sondeo = null;
@@ -159,8 +164,10 @@
       + '<h3>' + esc(r.titulo) + '</h3><div class="an-res">' + md(r.resumen) + '</div>'
       + (r.detalle ? '<details' + (i === 0 ? ' open' : '') + '><summary>Ver informe completo</summary><div class="an-det">' + md(r.detalle) + '</div></details>' : '')
       + fb
+      + (actual === 'gaby' && r.datos ? '<div class="an-pdf"><button type="button" class="ag-btn an-pdf-btn" data-id="' + esc(r.id) + '">Descargar PDF</button><span class="ag-note an-pdf-msg"></span></div>' : '')
       + '<details class="an-fb"><summary>' + (r.feedback ? 'Cambiar retroalimentación' : 'Retroalimentación / revisado') + '</summary>'
       + '<label class="an-fb-chk"><input type="checkbox" class="an-fb-rev"' + (r.revisado ? ' checked' : '') + '> Revisado</label>'
+      + '<div class="an-fb-rap">' + RAPIDA.map((q) => '<button type="button" class="an-fb-q" data-t="' + esc(q[1]) + '">' + q[0] + '</button>').join('') + '</div>'
       + '<textarea class="an-fb-txt" rows="3" placeholder="Dile al agente qué ajustar: qué está bien, qué no importa, qué buscar distinto… Lo lee en su próxima tarea y lo guarda en su memoria.">' + esc(r.feedback) + '</textarea>'
       + '<div class="an-fb-acc"><button type="button" class="ag-btn an-fb-guardar">Guardar</button><span class="an-fb-msg ag-note"></span></div></details>'
       + '<button type="button" class="an-borrar" data-id="' + esc(r.id) + '" title="Borrar este informe">Borrar</button>'
@@ -246,6 +253,16 @@
       const p = e.target.closest('#an-pedir'); if (p) { solicitar(p.dataset.a); return; }
       if (e.target.closest('#an-act-dash')) { actualizarDash(); pintar(); return; }
       const g = e.target.closest('.an-fb-guardar'); if (g) { guardarFb(g.closest('.an-inf')); return; }
+      const q = e.target.closest('.an-fb-q');
+      if (q) { const ta = q.closest('.an-inf').querySelector('.an-fb-txt'); ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + q.dataset.t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
+      const pdf = e.target.closest('.an-pdf-btn');
+      if (pdf) {
+        const r = ((datos && datos[actual]) || []).find((x) => x.id === pdf.dataset.id), msg = pdf.parentNode.querySelector('.an-pdf-msg');
+        if (!r || !window.idealabInformePDF) return;
+        pdf.disabled = true; pdf.textContent = 'Armando el PDF…'; msg.textContent = '';
+        try { await window.idealabInformePDF.generar(r); } catch (err) { msg.textContent = 'No se pudo generar: ' + String((err && err.message) || err); }
+        pdf.disabled = false; pdf.textContent = 'Descargar PDF'; return;
+      }
       const b = e.target.closest('.an-borrar'); if (!b) return;
       if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.conf = ''; b.textContent = 'Borrar'; }, 4000); return; }
       b.disabled = true; b.textContent = 'Borrando…';
