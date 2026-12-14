@@ -2439,8 +2439,8 @@
     };
     filaRep(paisCierre ? 'Proveedor de cuentas de ' + paisCierre : 'Proveedores de cuentas', t.pct_prov + '% utilidad ' + (paisCierre ? 'del país' : 'por país'), t.proveedores, '#60A5FA', fuente, 'proveedores', t.clave);
     const pagos = paisCierre ? [] : L.data.filter((r) => r.nivel === 'trabajador' && r.periodo === periodoSel);
-    const dp = (cel, nombre, rol, valor) => { if (!paisCierre && valor > 0) botonDesprendible(cel, { nombre, rol, valor, periodo: t.periodo, desde: t.desde, hasta: t.hasta }); };
-    if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, num.format(w.pct) + '% de la utilidad', w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago));
+    const dp = (cel, nombre, rol, valor, desdeP) => { if (!paisCierre && valor > 0) botonDesprendible(cel, { nombre, rol, valor, periodo: t.periodo, desde: desdeP || t.desde, hasta: t.hasta }); };
+    if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, (w.pct === null || w.pct === undefined ? '' : num.format(w.pct) + '% de la utilidad') + (w.desde ? ' desde el ' + fLarga(w.desde) + ' (' + cop.format(w.base || 0) + ')' : ''), w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago, w.desde));
     else filaRep('Nómina trabajadores', num.format(t.pct_trab) + '% de la utilidad', t.nomina, '#C084FC', fuente, 'nomina', t.clave);
     filaRep('Empresa (ahorro e inversión)', t.pct_emp + '% utilidad', t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
     if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + '% después de proveedores y trabajadoras', t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
@@ -2844,19 +2844,20 @@
     const suma = trabs.reduce((x, r) => x + (r.valor || 0), 0);
     $('trab-vacio').hidden = trabs.length > 0;
     $('trab-nota').textContent = trabs.length ? 'Nómina total: ' + num.format(suma) + '% de la utilidad del periodo (suma de los % de cada trabajador).' : 'Cada trabajador cobra su % de la utilidad del periodo. La nómina total es la suma de esos %.';
-    tabla($('t-trab'), [['nombre', 'Trabajador'], ['valor', '% de pago', 'num'], ['nota', 'Nota'], ['creativos', 'Acceso a Creativos'], ['acciones', '']], trabs, {
+    tabla($('t-trab'), [['nombre', 'Trabajador'], ['valor', '% de pago', 'num'], ['desde', 'Empezó'], ['nota', 'Nota'], ['creativos', 'Acceso a Creativos'], ['acciones', '']], trabs, {
       key: 'parametro',
       celda: (td, c, f) => {
         if (c === 'valor') { td.textContent = f.valor === null ? '—' : num.format(f.valor) + '%' + (f.valor === 0 ? ' · no cobra' : ''); return true; }
+        if (c === 'desde') { td.textContent = f.desde ? fLarga(f.desde) + ' ' + f.desde.slice(0, 4) : '—'; return true; }
         if (c === 'creativos') { const sp = document.createElement('span'); const ok = f.usuario_cr && f.huella_cr; sp.className = 'ag-pill ' + (ok ? 'r-Escalar' : 'r-Sin'); sp.textContent = ok ? 'Usuario: ' + f.usuario_cr : f.usuario_cr ? 'Falta la clave' : 'Sin acceso'; td.appendChild(sp); if (f.apodo) { const ap = document.createElement('div'); ap.className = 'f-nota'; ap.textContent = 'Saludo: Hola, ' + f.apodo; td.appendChild(ap); } return true; }
         if (c !== 'acciones') return false;
         const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'ag-x'; ed.textContent = 'Editar'; ed.style.marginRight = '12px';
-        ed.addEventListener('click', () => { trabEdicion = f; $('w-nombre').value = f.nombre; $('w-pct').value = f.valor ?? ''; $('w-nota').value = f.nota || ''; $('w-usuario').value = f.usuario_cr || ''; $('w-clave').value = ''; $('w-apodo').value = f.apodo || ''; $('w-apodo').dataset.auto = ''; $('w-clave-op').textContent = f.huella_cr ? '(déjala vacía para no cambiarla)' : '(opcional)'; $('w-guardar').textContent = 'Guardar cambios'; $('w-cancelar').hidden = false; });
+        ed.addEventListener('click', () => { trabEdicion = f; $('w-nombre').value = f.nombre; $('w-pct').value = f.valor ?? ''; $('w-desde').value = f.desde || ''; $('w-nota').value = f.nota || ''; $('w-usuario').value = f.usuario_cr || ''; $('w-clave').value = ''; $('w-apodo').value = f.apodo || ''; $('w-apodo').dataset.auto = ''; $('w-clave-op').textContent = f.huella_cr ? '(déjala vacía para no cambiarla)' : '(opcional)'; $('w-guardar').textContent = 'Guardar cambios'; $('w-cancelar').hidden = false; });
         const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
         bt.addEventListener('click', async () => {
           if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
           bt.disabled = true;
-          try { await escribir('batch_clear_values', { ranges: ['Config!A' + f.fila + ':F' + f.fila] }); avisar('w-msg', f.nombre + ' eliminado.', true); dash.refresh('config'); }
+          try { await escribir('batch_clear_values', { ranges: ['Config!A' + f.fila + ':G' + f.fila] }); avisar('w-msg', f.nombre + ' eliminado.', true); dash.refresh('config'); }
           catch (e) { avisar('w-msg', textoError(e), false); bt.disabled = false; }
         });
         td.append(ed, bt); return true;
@@ -3082,7 +3083,7 @@
   $('w-nombre').addEventListener('input', () => { const u = $('w-usuario'); if (!trabEdicion && (!u.value || u.dataset.auto === '1') && $('w-clave').value) { u.value = usuarioDe($('w-nombre').value); u.dataset.auto = '1'; } });
   $('w-usuario').addEventListener('input', () => { $('w-usuario').dataset.auto = ''; });
   $('w-clave').addEventListener('input', () => { const u = $('w-usuario'); if (!u.value && $('w-nombre').value) { u.value = usuarioDe($('w-nombre').value); u.dataset.auto = '1'; } });
-  const limpiarTrab = () => { trabEdicion = null; ['w-nombre', 'w-pct', 'w-nota', 'w-usuario', 'w-clave', 'w-apodo'].forEach((id) => { $(id).value = ''; }); $('w-clave-op').textContent = '(opcional)'; $('w-guardar').textContent = 'Agregar trabajador'; $('w-cancelar').hidden = true; };
+  const limpiarTrab = () => { trabEdicion = null; ['w-nombre', 'w-pct', 'w-desde', 'w-nota', 'w-usuario', 'w-clave', 'w-apodo'].forEach((id) => { $(id).value = ''; }); $('w-clave-op').textContent = '(opcional)'; $('w-guardar').textContent = 'Agregar trabajador'; $('w-cancelar').hidden = true; };
   $('w-cancelar').addEventListener('click', limpiarTrab);
   $('w-guardar').addEventListener('click', async (ev) => {
     const nombre = $('w-nombre').value.trim(), pctW = Number($('w-pct').value);
@@ -3101,10 +3102,11 @@
     ocupado(ev.target, true); avisar('w-msg', 'Guardando…', true);
     try {
       const huella = !usuario ? '' : clave ? await huellaClave(clave) : trabEdicion ? trabEdicion.huella_cr : '';
-      const fila = [nombre, pctW, $('w-nota').value.trim(), usuario, huella, $('w-apodo').value.trim() || sugerirApodo(nombre)];
-      if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':F' + trabEdicion.fila, values: [fila] });
-      else await escribir('append_values', { range: 'Config!A12:F12', values: [fila] });
-      avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (pctW === 0 ? ' (este periodo no cobra)' : '') + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
+      const desdeW = $('w-desde').value;
+      const fila = [nombre, pctW, $('w-nota').value.trim(), usuario, huella, $('w-apodo').value.trim() || sugerirApodo(nombre), desdeW ? "'" + desdeW : ''];
+      if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':G' + trabEdicion.fila, values: [fila] });
+      else await escribir('append_values', { range: 'Config!A12:G12', values: [fila] });
+      avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (pctW === 0 ? ' (este periodo no cobra)' : '') + ($('w-desde').value ? ' · desde el ' + fLarga($('w-desde').value) : '') + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
       limpiarTrab();
       dash.refresh('config');
     } catch (e) { avisar('w-msg', textoError(e), false); }

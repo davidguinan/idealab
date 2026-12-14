@@ -231,14 +231,14 @@
         if (/^equipo/i.test(a)) { seccion = 'equipo'; return; }
         if (/^trabajadores$/i.test(a)) { seccion = 'trabajador'; return; }
         if (seccion === 'equipo') filas.push({ tipo: 'equipo', parametro: 'equipo:' + a, nombre: a, valor: null, rol: String(r[1] || ''), correo: String(r[2] || ''), nota: '', fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
-        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1] === 0 ? '0' : r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim() });
+        else if (seccion === 'trabajador') filas.push({ tipo: 'trabajador', parametro: 'trab:' + a + ':' + fila, nombre: a, valor: leerValor(r[1] === 0 ? '0' : r[1]), rol: 'Trabajador', correo: '', nota: String(r[2] || ''), fila, usuario_cr: String(r[3] || '').trim(), huella_cr: String(r[4] || '').trim(), apodo: String(r[5] || '').trim(), desde: leerFecha(String(r[6] || '').replace(/^'/, '')) || '' });
         else filas.push({ tipo: 'porcentaje', parametro: a, nombre: a, valor: leerValor(r[1]), rol: '', correo: '', nota: String(r[2] || ''), fila });
       });
       // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
       // Nombre de la persona proveedora de cada país: Config!J (país) y K (nombre); J1:K1 son los títulos
       v.slice(1).forEach((r, i) => { const pa = String(r[9] || '').trim(), no = String(r[10] || '').trim(); if (pa && no) filas.push({ tipo: 'proveedor', parametro: 'prov:' + pa, nombre: no, valor: null, rol: pa, correo: '', nota: 'Config!J' + (i + 2), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '' }); });
       filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
-      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo'], rows: filas };
+      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde'], rows: filas };
     },
   });
   dash.loader('historial', {
@@ -774,6 +774,7 @@
           const gastoPais = {};
           gs.forEach((g) => { gastoPais[g.pais] = (gastoPais[g.pais] || 0) + g.valor; if (g.pais !== 'General') pp(g.pais); });
           let ventas = 0, pauta = 0, prov = 0, util_p = 0, n = 0, conv = 0;
+          const tasaUsada = {};
           Object.values(porPais).forEach((x) => {
             const moneda = monedaDe[x.pais] || 'COP';
             const fCierre = p.hasta < hoy ? p.hasta : hoy;
@@ -789,6 +790,7 @@
               ventasCop = falta ? 0 : Math.round(s_);
               if (ventas_local > 0 && !falta) tasa = Math.round((s_ / ventas_local) * 10000) / 10000;
             } else ventasCop = tasa ? Math.round(ventas_local * tasa) : 0;
+            tasaUsada[x.pais] = tasa || 0;
             const pauta_iva = Math.round(x.gasto * IVA);
             const g_p = Math.round(gastoPais[x.pais] || 0);
             const util_antes = ventasCop - pauta_iva;            // ventas − pauta (para los totales)
@@ -812,11 +814,42 @@
           const gasto_total = Math.round(gs.reduce((s, g) => s + g.valor, 0));
           const util_total = util_p - gasto_total;
           const base = Math.max(util_total, 0);
-          const nomina = Math.round((base * P_TRAB) / 100), empresa = Math.round((base * P_EMP) / 100);
+          // Utilidad de un tramo de días dentro del periodo (misma regla y mismas tasas del cierre):
+          // ventas del tramo − pauta con IVA del tramo − gastos creados en el tramo.
+          const utilTramo = (d0, d1) => {
+            const en = (f) => f >= d0 && f <= d1;
+            const loc = {}, gas = {};
+            ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && en(v.fecha)).forEach((v) => { loc[v.pais] = (loc[v.pais] || 0) + v.valor_local; });
+            meta_dias.filter((r) => en(r.fecha)).forEach((r) => { const k = paisDe(r.campana); gas[k] = (gas[k] || 0) + r.gasto; });
+            let u = 0;
+            [...new Set([...Object.keys(loc), ...Object.keys(gas)])].forEach((k) => { u += Math.round((loc[k] || 0) * ((monedaDe[k] || 'COP') === 'COP' ? 1 : tasaUsada[k] || 0)) - Math.round((gas[k] || 0) * IVA); });
+            return u - Math.round(gastos.filter((g) => en(g.fecha)).reduce((a, g) => a + g.valor, 0));
+          };
+          // Cada trabajador cobra su % de la utilidad de los días que trabajó en el periodo:
+          // si empezó después del día 1, solo desde su fecha de inicio hasta el cierre (no del mes completo).
+          const pagosP = trabajadores.map((w) => {
+            const ini = w.desde && w.desde > p.desde ? w.desde : p.desde;
+            if (ini > p.hasta) return { w, ini, base_w: 0, pago: 0 };
+            const base_w = ini === p.desde ? base : Math.max(utilTramo(ini, p.hasta), 0);
+            return { w, ini, base_w, pago: Math.round((base_w * w.valor) / 100) };
+          });
+          const nominaLlena = Math.round((base * P_TRAB) / 100);
+          const nomina = trabajadores.length ? pagosP.reduce((a, x) => a + x.pago, 0) : listaTrab.length ? 0 : nominaLlena;
+          const empresa = Math.round((base * P_EMP) / 100);
           const diezmo = Math.round((Math.max(util_total - prov - nomina, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedores y trabajadoras
-          trabajadores.forEach((w) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago: Math.round((base * w.valor) / 100) }));
+          pagosP.forEach(({ w, ini, base_w, pago }) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago, desde: ini > p.desde ? ini : '', base: base_w }));
+          // Los cierres por país reparten la nómina real en la misma proporción
+          if (nomina !== nominaLlena) {
+            const fac = nominaLlena > 0 ? nomina / nominaLlena : 0;
+            pai.filter((r) => r.periodo === p.periodo).forEach((r) => {
+              r.nomina = Math.round(r.nomina * fac);
+              r.diezmo = Math.round((Math.max(r.utilidad - r.comision - r.nomina, 0) * P_DIEZ) / 100);
+              const rs = r.utilidad - r.comision - r.nomina - r.empresa - r.diezmo;
+              r.socio1 = Math.round((rs * S1) / 100); r.socio2 = Math.round((rs * S2) / 100);
+            });
+          }
           const resto = util_total - prov - nomina - empresa - diezmo;
-          const detalle_gastos = gs.map((g) => (g.concepto || 'Gasto') + ' (' + (g.pais || 'General') + '): $' + Math.round(g.valor).toLocaleString('es-CO')).join('; ') + (diezmo > 0 ? '; Diezmo (' + P_DIEZ + '%): $' + diezmo.toLocaleString('es-CO') : '') + (trabajadores.length ? '; Nómina: ' + trabajadores.map((w) => w.nombre + ' $' + Math.round((base * w.valor) / 100).toLocaleString('es-CO')).join('; ') : '');
+          const detalle_gastos = gs.map((g) => (g.concepto || 'Gasto') + ' (' + (g.pais || 'General') + '): $' + Math.round(g.valor).toLocaleString('es-CO')).join('; ') + (diezmo > 0 ? '; Diezmo (' + P_DIEZ + '%): $' + diezmo.toLocaleString('es-CO') : '') + (trabajadores.length ? '; Nómina: ' + pagosP.map((x) => x.w.nombre + ' $' + x.pago.toLocaleString('es-CO')).join('; ') : '');
           tot.push({
             periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, datos_desde: datosDesde, parcial: p.desde < datosDesde,
             ventas: Math.round(ventas), ventas_n: n, conversaciones: conv, pauta_iva: pauta, utilidad_paises: util_p, gastos: gasto_total, utilidad_total: util_total,
