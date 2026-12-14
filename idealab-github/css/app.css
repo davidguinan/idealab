@@ -966,3 +966,9 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .crh-est { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: rgba(141,154,179,.15); }
 .crh-est.vivo { background: rgba(45,212,191,.15); color: #2DD4BF; } .crh-est.ok { background: rgba(163,230,53,.15); color: #A3E635; }
 .crh-est.muerto { background: rgba(251,113,133,.15); color: #FB7185; } .crh-est.off { color: var(--ag-muted); }
+
+.crh-fila { cursor: pointer; } .crh-fila:hover td { background: rgba(var(--tinta),.04); } .crh-fila.on td { background: rgba(45,212,191,.06); border-bottom-color: transparent; }
+.crh-flecha { display: inline-block; width: 14px; color: var(--ag-muted); font-size: 12px; }
+.crh-det > td { padding: 0 8px 12px !important; background: rgba(45,212,191,.06); }
+.crh-box { display: grid; gap: 10px; padding: 4px 0 4px 14px; }
+.crh-box .crh-kpis { margin-top: 0; }

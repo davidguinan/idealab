@@ -1542,6 +1542,7 @@
   // ---------- Histórico de creativos: cuántos se subieron y cuántos se pusieron a pautar por quincena o por mes ----------
   // «Se pautó» = el primer día que salió en un país (lo que se registró con «+ País» o lo que muestran las campañas), dentro del periodo.
   let crhPlay = null;
+  const crhAbiertos = new Set();
   const CR_PROD_NOM = { arte: 'Arte', peque: 'Devo', hilo: 'Hilo' };
   const crhPeriodos = (tipo) => {
     const out = []; let y = Number(HOY.slice(0, 4)), m = Number(HOY.slice(5, 7)), d = Number(HOY.slice(8, 10));
@@ -1643,12 +1644,14 @@
     if (!filasA.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún creativo salió a pautar en este periodo.'; grid.appendChild(e); return; }
     const sc = document.createElement('div'); sc.className = 'ag-scroll'; sc.style.maxHeight = 'none';
     const t = document.createElement('table'); t.className = 'ag-table crh-tabla'; sc.appendChild(t); grid.appendChild(sc);
-    const cols = [['Creativo', ''], ['Resultado', ''], ['Países y fechas', ''], ['Días pautados', 'num'], ['Subido a Meta', 'num'], ...(sinPlata ? [] : [['Pauta IVA', 'num'], ['Ventas', 'num'], ['Facturación', 'num'], ['ROAS', 'num']])];
+    const cols = [['Creativo', ''], ['Resultado', ''], ['Países y fechas', ''], ['Días pautados', 'num']];
     const tr = t.createTHead().insertRow(); cols.forEach(([n, cl]) => { const th = document.createElement('th'); th.textContent = n; if (cl) th.className = cl; tr.appendChild(th); });
     const tb = t.createTBody();
     filasA.forEach(({ c, ps, v, est, giva, cop: fc, roas }) => {
-      const r = tb.insertRow();
-      const td0 = r.insertCell(); const nb = document.createElement('b'); nb.textContent = c.codigo; td0.appendChild(nb);
+      const key = (c.producto || pr) + '|' + c.codigo, abierto = crhAbiertos.has(key);
+      const r = tb.insertRow(); r.className = 'crh-fila' + (abierto ? ' on' : ''); r.title = abierto ? 'Toca para cerrar' : 'Toca para ver el detalle';
+      const td0 = r.insertCell(); const fl = document.createElement('span'); fl.className = 'crh-flecha'; fl.textContent = abierto ? '▾' : '▸'; td0.appendChild(fl);
+      const nb = document.createElement('b'); nb.textContent = c.codigo; td0.appendChild(nb);
       if (c.tipo) td0.append(' ', Object.assign(document.createElement('small'), { textContent: c.tipo }));
       if (pr === 'todos' && CR_PROD_NOM[c.producto]) { const pc = document.createElement('span'); pc.className = 'crh-chip p-' + c.producto; pc.style.marginLeft = '6px'; pc.textContent = CR_PROD_NOM[c.producto]; td0.appendChild(pc); }
       const sub = document.createElement('div'); sub.className = 'crh-sub'; sub.textContent = c.sinFicha ? 'No está en la biblioteca (nombre del anuncio en Meta)' : (c.enfoque ? '🎯 ' + c.enfoque : 'sin enfoque') + (c.por ? ' · subido por ' + c.por : ''); td0.appendChild(sub);
@@ -1661,27 +1664,45 @@
         const dset = new Set(); ps.forEach((q) => { if (!q.f) return; let d0 = q.f > desde ? q.f : desde; const d1 = (q.fin || HOY) < hasta ? (q.fin || HOY) : hasta; for (; d0 <= d1; d0 = sumar(d0, 1)) dset.add(d0); });
         td3.textContent = dset.size ? num.format(dset.size) : '—';
       }
-      const td4 = r.insertCell(); td4.className = 'num';
+      r.addEventListener('click', () => { if (crhAbiertos.has(key)) crhAbiertos.delete(key); else crhAbiertos.add(key); dibujarHistoricoCr(lista, pr); });
+      if (!abierto) return;
+      // ---- Detalle desplegado ----
+      const rd = tb.insertRow(); rd.className = 'crh-det'; const tdd = rd.insertCell(); tdd.colSpan = cols.length;
+      const box = document.createElement('div'); box.className = 'crh-box'; tdd.appendChild(box);
+      const kk = document.createElement('div'); kk.className = 'crh-kpis';
+      const k1 = (n, l, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; const b = document.createElement('b'); b.textContent = n; const sp = document.createElement('span'); sp.textContent = l; d.append(b, sp); kk.appendChild(d); };
       if (v) {
         const camps = new Set(v.ads.map((a) => a.campana_id || a.campana)), paisesN = new Set(v.ads.map((a) => a.pais)), activos = v.ads.filter((a) => a.activo).length;
-        const bb = document.createElement('b'); bb.textContent = num.format(v.ads.length) + (v.ads.length === 1 ? ' vez' : ' veces'); td4.appendChild(bb);
-        const sm = document.createElement('div'); sm.className = 'crh-sub'; sm.style.marginLeft = 'auto';
-        sm.textContent = 'en ' + num.format(camps.size) + (camps.size === 1 ? ' campaña' : ' campañas') + ' · ' + num.format(paisesN.size) + (paisesN.size === 1 ? ' país' : ' países') + (activos ? ' · ' + num.format(activos) + ' activo' + (activos === 1 ? '' : 's') : ' · todos apagados');
-        td4.appendChild(sm);
-        td4.title = v.ads.map((a) => a.campana + (a.activo ? ' (activo)' : ' (apagado)')).join('\n');
+        k1(num.format(v.ads.length) + (v.ads.length === 1 ? ' vez' : ' veces'), 'subido a Meta');
+        k1(num.format(camps.size), camps.size === 1 ? 'campaña' : 'campañas'); k1(num.format(paisesN.size), paisesN.size === 1 ? 'país' : 'países'); k1(num.format(activos), activos === 1 ? 'anuncio activo' : 'anuncios activos', activos ? 'vivo' : 'muerto');
+        if (!sinPlata) { k1(cop.format(giva), 'pauta con IVA'); k1(num.format(v.n), 'ventas'); k1(cop.format(fc), 'facturación'); k1(roas === null ? '—' : dec.format(roas) + 'x', 'ROAS', roas === null ? '' : roas >= 2 ? 'ok' : roas <= 1.1 ? 'muerto' : ''); }
+        box.appendChild(kk);
+        // Una fila por campaña donde estuvo, con lo de los días del periodo
+        const pc = {};
+        v.ads.forEach((a) => {
+          const k = a.campana_id || a.campana, x = (pc[k] = pc[k] || { campana: a.campana, pais: a.pais, n_ads: 0, activo: false, g: 0, n: 0, cop: 0, d1: '', d2: '' });
+          x.n_ads += 1; if (a.activo) x.activo = true;
+          (a.serie || []).filter((q) => q.fecha >= desde && q.fecha <= hasta).forEach((q) => { x.g += q.gasto || 0; x.n += q.ventas_n || 0; x.cop += q.ventas_cop || 0; if (q.gasto > 0) { if (!x.d1 || q.fecha < x.d1) x.d1 = q.fecha; if (!x.d2 || q.fecha > x.d2) x.d2 = q.fecha; } });
+        });
+        const sc2 = document.createElement('div'); sc2.className = 'ag-scroll'; const t2 = document.createElement('table'); t2.className = 'ag-table'; sc2.appendChild(t2); box.appendChild(sc2);
+        const c2 = [['Campaña', ''], ['País', ''], ['Pautó', ''], ['Estado', ''], ...(sinPlata ? [] : [['Pauta IVA', 'num'], ['Ventas', 'num'], ['Facturación', 'num'], ['ROAS', 'num']])];
+        const h2 = t2.createTHead().insertRow(); c2.forEach(([n, cl]) => { const th = document.createElement('th'); th.textContent = n; if (cl) th.className = cl; h2.appendChild(th); });
+        const b2 = t2.createTBody();
+        Object.values(pc).sort((x, y) => y.cop - x.cop || y.g - x.g).forEach((x) => {
+          const rr = b2.insertRow(); const gi = Math.round(x.g * IVA), ro = gi > 0 ? x.cop / gi : null;
+          const cell = (txt, cl) => { const d = rr.insertCell(); if (cl) d.className = cl; d.textContent = txt; return d; };
+          cell(x.campana); cell(x.pais); cell(x.d1 ? crhF(x.d1) + ' – ' + (x.activo && x.d2 >= HOY ? 'sigue' : crhF(x.d2)) : '—');
+          const ce = rr.insertCell(); const ps2 = document.createElement('span'); ps2.className = 'crh-est ' + (x.activo ? 'vivo' : 'off'); ps2.textContent = x.activo ? 'Activa' : 'Apagada'; ce.appendChild(ps2);
+          if (!sinPlata) { cell(cop.format(gi), 'num'); cell(num.format(x.n), 'num'); cell(cop.format(Math.round(x.cop)), 'num'); cell(ro === null ? '—' : dec.format(ro) + 'x', 'num ' + (ro === null ? '' : ro >= 2 ? 'ag-pos' : ro <= 1.1 ? 'ag-neg' : '')); }
+        });
       } else {
-        const cs = new Set(((c.rendimiento && c.rendimiento.paises) || []).flatMap((q) => q.campanas || []));
-        if (cs.size) { const bb = document.createElement('b'); bb.textContent = num.format(cs.size) + (cs.size === 1 ? ' campaña' : ' campañas'); td4.appendChild(bb); td4.title = [...cs].join('\n'); } else td4.textContent = '—';
-      }
-      if (!sinPlata) {
-        const c5 = r.insertCell(); c5.className = 'num'; c5.textContent = v ? cop.format(giva) : '—';
-        const c6 = r.insertCell(); c6.className = 'num'; c6.textContent = v ? num.format(v.n) : '—';
-        const c7 = r.insertCell(); c7.className = 'num'; c7.textContent = v ? cop.format(fc) : '—';
-        const c8 = r.insertCell(); c8.className = 'num ' + (roas === null ? '' : roas >= 2 ? 'ag-pos' : roas <= 1.1 ? 'ag-neg' : ''); c8.textContent = roas === null ? '—' : dec.format(roas) + 'x';
+        const cs = [...new Set(((c.rendimiento && c.rendimiento.paises) || []).flatMap((q) => q.campanas || []))];
+        k1(cs.length ? num.format(cs.length) : '—', cs.length === 1 ? 'campaña' : 'campañas'); box.appendChild(kk);
+        if (cs.length) { const ul = document.createElement('div'); ul.className = 'crh-ps'; ul.style.marginTop = '8px'; cs.forEach((n) => { const x = document.createElement('span'); x.textContent = n; ul.appendChild(x); }); box.appendChild(ul); }
       }
     });
     const nt = document.createElement('p'); nt.className = 'ag-note'; nt.style.marginTop = '8px';
-    nt.textContent = 'Cuenta todo lo que pautó en ' + rango + ', aunque se haya apagado en el testeo. «Subido a Meta» = cuántas veces se montó ese creativo como anuncio en el periodo: cada testeo, cada escala y cada duplicado en otro país cuenta una vez (pasa el mouse para ver en qué campañas).' + (sinPlata ? '' : ' Pauta, ventas y ROAS son solo de los días del periodo, con las ventas atribuidas por AD ID en VEN 2026.');
+    nt.textContent = 'Cuenta todo lo que pautó en ' + rango + ', aunque se haya apagado en el testeo. Toca un creativo para ver el detalle: «subido a Meta» = cuántas veces se montó como anuncio en el periodo (cada testeo, cada escala y cada duplicado en otro país cuenta una vez) y en qué campañas estuvo.' + (sinPlata ? '' : ' Pauta, ventas y ROAS son solo de los días del periodo, con las ventas atribuidas por AD ID en VEN 2026.');
     grid.appendChild(nt);
   }
   ['crh-tipo', 'crh-per'].forEach((id) => $(id).addEventListener('change', () => { if (id === 'crh-tipo') $('crh-per').dataset.firma = ''; crhPlay = null; try { const C = dash.data('creativos'); if (C.status === 'ok') dibujarHistoricoCr(C.data, window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'); } catch (e) { console.error(e); } }));
