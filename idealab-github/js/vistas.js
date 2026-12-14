@@ -189,10 +189,17 @@
     const y = d3.scaleLinear([0, vmax * (cabe ? 1.16 : 1.04)], [H1 - m.b, m.t]).nice();
     const muted = tc('#8D9AB3'), linea0 = tc('rgba(255,255,255,.12)');
     const ejeX = (g, y0) => g.attr('transform', `translate(0,${y0})`).call(d3.axisBottom(x).tickValues(dias.filter((d, i) => i % Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l - m.r) / 52))) === 0).map((d) => d.fecha)).tickFormat(fCorta).tickSize(0).tickPadding(9)).attr('font-size', null).attr('font-family', null).call((s) => s.select('.domain').attr('stroke', linea0));
-    // Fondo rojo suave en los días que cerraron en pérdida
-    svg.append('g').selectAll('rect').data(dias.filter((d) => d.gasto_iva > 0 && d.ganancia < 0)).join('rect')
-      .attr('x', (d) => x(d.fecha) - (paso - x.bandwidth()) / 2).attr('width', paso).attr('y', m.t - 18).attr('height', H - m.t + 18 - m.b + 6)
-      .attr('fill', 'rgba(251,113,133,.07)');
+    // Sombreado rojo difuso (sin bordes) en los días que cerraron en pérdida
+    const sid = 'perd' + Math.random().toString(36).slice(2, 8);
+    const defs = svg.append('defs');
+    const gH = defs.append('linearGradient').attr('id', sid + 'h').attr('x1', 0).attr('x2', 1).attr('y1', 0).attr('y2', 0);
+    [[0, 0], [0.5, 0.16], [1, 0]].forEach(([o, a]) => gH.append('stop').attr('offset', o).attr('stop-color', '#FB7185').attr('stop-opacity', a));
+    const gV = defs.append('linearGradient').attr('id', sid + 'v').attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+    [[0, 0], [0.25, 1], [0.75, 1], [1, 0]].forEach(([o, a]) => gV.append('stop').attr('offset', o).attr('stop-color', '#fff').attr('stop-opacity', a));
+    defs.append('mask').attr('id', sid + 'm').attr('maskContentUnits', 'objectBoundingBox').append('rect').attr('width', 1).attr('height', 1).attr('fill', `url(#${sid}v)`);
+    svg.append('g').attr('pointer-events', 'none').selectAll('rect').data(dias.filter((d) => d.gasto_iva > 0 && d.ganancia < 0)).join('rect')
+      .attr('x', (d) => x(d.fecha) + x.bandwidth() / 2 - paso * 0.7).attr('width', paso * 1.4).attr('y', m.t - 18).attr('height', H - m.t + 18 - m.b + 6)
+      .attr('fill', `url(#${sid}h)`).attr('mask', `url(#${sid}m)`);
     // ----- Panel 1: ventas vs pauta -----
     svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
