@@ -564,7 +564,7 @@
 
   // ---------- Reglas de David para decidir qué hacer con cada campaña (día a día, no el promedio del rango) ----------
   // Apagar: ROAS ≤ 1,1 los últimos 3 días con gasto (sea testeo o escala).
-  // Escalar: testeo con ROAS ≥ 2 los últimos 2 días · Subir presupuesto: escala (ESC en el nombre) con ROAS ≥ 2 los últimos 2 días.
+  // Subir presupuesto: testeo o escala con ROAS ≥ 2 los últimos 2 días · Escalar (sacar escala con ESC): testeo con ROAS ≥ 2 los últimos 3 días.
   // Si no, Mantener. Hoy solo cuenta desde el cierre de las 9 p. m. (antes el día va a medias).
   const REGLA_APAGAR = 1.1, REGLA_ESCALAR = 2, DIAS_APAGAR = 3, DIAS_ESCALAR = 2;
   const esEscala = (nombre) => /(^|[_\s-])ESC/i.test(nombre || '');
@@ -598,7 +598,8 @@
     let accion = 'Mantener', porque;
     if (serie.length < DIAS_ESCALAR) { accion = 'Datos insuficientes'; porque = 'Lleva menos de ' + DIAS_ESCALAR + ' días cerrados con gasto.'; }
     else if (serie.length >= DIAS_APAGAR && ult(DIAS_APAGAR).every((d) => d.roas <= REGLA_APAGAR)) { accion = 'Apagar'; porque = DIAS_APAGAR + ' días seguidos con ROAS ≤ 1,1.'; }
-    else if (ult(DIAS_ESCALAR).every((d) => d.roas >= REGLA_ESCALAR)) { accion = esc ? 'Subir presupuesto' : 'Escalar'; porque = DIAS_ESCALAR + ' días seguidos con ROAS ≥ 2' + (esc ? ' (es escala: subir presupuesto).' : ' (es testeo: crear la escala).'); }
+    else if (!esc && serie.length >= 3 && ult(3).every((d) => d.roas >= REGLA_ESCALAR)) { accion = 'Escalar'; porque = '3 días seguidos con ROAS ≥ 2: sacar la escala (duplicar la campaña con ESC en el nombre) y mantener este testeo en su presupuesto.'; }
+    else if (ult(DIAS_ESCALAR).every((d) => d.roas >= REGLA_ESCALAR)) { accion = 'Subir presupuesto'; porque = DIAS_ESCALAR + ' días seguidos con ROAS ≥ 2: subir presupuesto' + (esc ? '.' : ' (es testeo; si cumple 3 días, sacar la escala).'); }
     else {
       let malos = 0; for (let i = serie.length - 1; i >= 0 && serie[i].roas <= REGLA_APAGAR; i--) malos++;
       porque = malos ? malos + ' día' + (malos > 1 ? 's' : '') + ' seguido' + (malos > 1 ? 's' : '') + ' con ROAS ≤ 1,1: si llega a 3, apagar.' : 'No cumple 3 días ≤ 1,1 ni 2 días ≥ 2.';
