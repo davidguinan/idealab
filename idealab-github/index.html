@@ -158,8 +158,8 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <div class="ag-card ag-kpi"><span class="lb">Costo por conversación</span><span class="v" data-k="costo_conv" data-source="resumen" data-field="costo_conv">—</span><span class="s">gasto sin IVA ÷ conversaciones</span></div>
       </div>
       <div class="ag-card" style="margin-top:14px" id="combo-card">
-        <h2>Pauta, utilidad y ROAS por día</h2>
-        <div class="ag-legend"><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span></div>
+        <h2>Ventas, pauta y ROAS por día</h2>
+        <div class="ag-legend"><span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span></div>
         <div class="ag-chart" id="combo" data-source="diario"></div>
         <div class="ag-lectura" id="lectura"><b>LECTURA</b><span class="dash-skeleton">—</span></div>
       </div>
@@ -187,7 +187,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <div class="ag-card" style="margin-top:14px" id="horas-card">
         <div class="ag-top"><div><h2>Ventas por hora del día</h2><p class="ag-note" id="horas-nota">Del periodo elegido.</p></div>
           <div class="ag-chips"><select class="ag-sel" id="horas-camp" aria-label="Campaña"><option value="">Todas las campañas</option></select></div></div>
-        <div class="ag-legend"><span><i style="background:var(--ag-gold)"></i>Facturación (COP)</span><span><i style="background:#2DD4BF"></i>Número de ventas</span></div>
+        <div class="ag-legend"><span><i style="background:var(--ag-gold)"></i>Facturación de esa hora (COP)</span><span><b style="color:#2DD4BF">9</b>&nbsp;número encima = cuántas ventas hubo</span></div>
         <div class="ag-chart" id="horas" data-source="ventas_cop"></div>
         <div class="ag-lectura" id="horas-lectura"><b>LECTURA</b><span class="dash-skeleton">—</span></div>
       </div>
@@ -208,9 +208,9 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
     <!-- GRÁFICAS -->
     <section class="ag-vista" id="graficas" data-vista="graficas" hidden>
       <div class="ag-card">
-        <div class="ag-top"><div><h2>Día a día</h2><p class="ag-note" id="g-nota">Pauta con IVA, utilidad y ROAS de cada día, igual que en el Resumen.</p></div>
+        <div class="ag-top"><div><h2>Día a día</h2><p class="ag-note" id="g-nota">Lo que vendió y lo que costó la pauta cada día, la utilidad del día encima y el ROAS abajo.</p></div>
           <div class="ag-chips"><select class="ag-sel" id="g-serie" aria-label="Qué comparar"><option value="pais">Por país</option><option value="campana">Por campaña</option></select></div></div>
-        <div class="ag-legend"><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS (línea punteada = meta 2,0)</span></div>
+        <div class="ag-legend"><span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span></div>
         <div class="g-grid" id="g-grid" data-source="diario"></div>
       </div>
       <div class="ag-card" style="margin-top:14px">

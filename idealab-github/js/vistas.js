@@ -167,39 +167,76 @@
     const s2 = mk('text', { x: 50, y: 66, 'text-anchor': 'middle', fill: tc('#8D9AB3'), 'font-size': 8 }); s2.textContent = sub;
   };
 
-  // ---------- Gráfico combinado ----------
+  // ---------- Gráfico día a día (claro) ----------
+  // Arriba: lo que entró (ventas) junto a lo que costó (pauta con IVA), en pesos y con un solo eje.
+  //         Encima de cada día, la utilidad del día (+ verde / − roja).
+  // Abajo:  el ROAS de cada día con las dos líneas de la regla (1,1 apagar · 2,0 meta).
+  // Todo sale tal cual de los datos del día (sin curvas suavizadas ni valores inventados).
   const combo = (caja, dias, alto) => {
     caja.replaceChildren();
-    const W = Math.max(caja.clientWidth, 300), H = alto || 300, m = { t: 22, r: 44, b: 30, l: 56 };
+    dias = dias.map((d) => {
+      const giva = Number(d.gasto_iva) || 0;
+      const v = Number.isFinite(Number(d.ventas_cop)) && d.ventas_cop !== null && d.ventas_cop !== undefined ? Number(d.ventas_cop) : giva + (Number(d.ganancia) || 0);
+      return { ...d, gasto_iva: giva, ventas_v: Math.round(v), ganancia: Number(d.ganancia) || 0, roas: d.roas === null || d.roas === undefined || !(giva > 0) ? null : Number(d.roas) };
+    });
+    const W = Math.max(caja.clientWidth, 300);
+    const H1 = alto || 280, H2 = 104, GAP = 18, H = H1 + GAP + H2;
+    const m = { t: 26, r: 16, b: 26, l: 58 };
     const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
-    const x = d3.scaleBand(dias.map((d) => d.fecha), [m.l, W - m.r]).padding(0.25);
-    const lo = Math.min(0, d3.min(dias, (d) => Math.min(d.ganancia, 0)) || 0), hi = Math.max(1, d3.max(dias, (d) => Math.max(d.gasto_iva, d.ganancia)) || 1);
-    const y = d3.scaleLinear([lo, hi], [H - m.b, m.t]).nice();
-    const rmax = Math.max(2.5, d3.max(dias, (d) => d.roas || 0) || 0);
-    const y2 = d3.scaleLinear([0, rmax], [H - m.b, m.t]).nice();
-    svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
-    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
-    svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(4).tickFormat((v) => dec.format(v) + 'x').tickSize(0).tickPadding(6)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
-    const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l - m.r) / 52)));
-    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(dias.filter((d, i) => i % cada === 0).map((d) => d.fecha)).tickFormat(fCorta).tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
-    const bw = Math.min(28, x.bandwidth() / 2);
-    const g = svg.append('g');
+    const x = d3.scaleBand(dias.map((d) => d.fecha), [m.l, W - m.r]).padding(0.22);
+    const paso = x.step(), cabe = paso >= 34, cabeR = paso >= 30;
+    const vmax = Math.max(1, d3.max(dias, (d) => Math.max(d.ventas_v, d.gasto_iva)) || 1);
+    const y = d3.scaleLinear([0, vmax * (cabe ? 1.16 : 1.04)], [H1 - m.b, m.t]).nice();
+    const muted = tc('#8D9AB3'), linea0 = tc('rgba(255,255,255,.12)');
+    const ejeX = (g, y0) => g.attr('transform', `translate(0,${y0})`).call(d3.axisBottom(x).tickValues(dias.filter((d, i) => i % Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l - m.r) / 52))) === 0).map((d) => d.fecha)).tickFormat(fCorta).tickSize(0).tickPadding(9)).attr('font-size', null).attr('font-family', null).call((s) => s.select('.domain').attr('stroke', linea0));
+    // Fondo rojo suave en los días que cerraron en pérdida
+    svg.append('g').selectAll('rect').data(dias.filter((d) => d.gasto_iva > 0 && d.ganancia < 0)).join('rect')
+      .attr('x', (d) => x(d.fecha) - (paso - x.bandwidth()) / 2).attr('width', paso).attr('y', m.t - 18).attr('height', H - m.t + 18 - m.b + 6)
+      .attr('fill', 'rgba(251,113,133,.07)');
+    // ----- Panel 1: ventas vs pauta -----
+    svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    svg.append('text').attr('x', m.l).attr('y', 11).attr('fill', muted).attr('font-size', 11).attr('font-weight', 600).text('Pesos del día: lo que entró vs. lo que costó');
+    svg.append('g').call((g) => ejeX(g, H1 - m.b));
+    const bw = Math.max(2, Math.min(26, x.bandwidth() / 2 - 1));
+    const g1 = svg.append('g');
     dias.forEach((d) => {
       const cx = x(d.fecha) + x.bandwidth() / 2;
-      g.append('rect').attr('x', cx - bw - 1).attr('width', bw).attr('y', y(Math.max(0, d.gasto_iva))).attr('height', Math.abs(y(d.gasto_iva) - y(0))).attr('rx', 3).attr('fill', '#F5B800');
-      g.append('rect').attr('x', cx + 1).attr('width', bw).attr('y', y(Math.max(0, d.ganancia))).attr('height', Math.max(1, Math.abs(y(d.ganancia) - y(0)))).attr('rx', 3).attr('fill', d.ganancia >= 0 ? '#2DD4BF' : '#FB7185');
+      if (d.ventas_v > 0) g1.append('rect').attr('x', cx - bw - 1).attr('width', bw).attr('y', y(d.ventas_v)).attr('height', Math.max(1, y(0) - y(d.ventas_v))).attr('rx', 3).attr('fill', '#2DD4BF');
+      if (d.gasto_iva > 0) g1.append('rect').attr('x', cx + 1).attr('width', bw).attr('y', y(d.gasto_iva)).attr('height', Math.max(1, y(0) - y(d.gasto_iva))).attr('rx', 3).attr('fill', '#F5B800');
+      if (cabe && (d.gasto_iva > 0 || d.ventas_v > 0)) {
+        const u = Math.round(d.ventas_v - d.gasto_iva);
+        g1.append('text').attr('x', cx).attr('y', y(Math.max(d.ventas_v, d.gasto_iva)) - 6).attr('text-anchor', 'middle').attr('font-size', paso >= 52 ? 11 : 9.5).attr('font-weight', 700)
+          .attr('style', 'fill:' + (u >= 0 ? '#2DD4BF' : '#FB7185')).text((u >= 0 ? '+' : '−') + '$' + corto.format(Math.abs(u)));
+      }
     });
+    // ----- Panel 2: ROAS del día -----
+    const t2 = H1 + GAP, b2 = H - m.b;
+    const rmax = Math.max(2.5, d3.max(dias, (d) => d.roas || 0) || 0);
+    const y2 = d3.scaleLinear([0, rmax * (cabeR ? 1.12 : 1)], [b2, t2 + 14]).nice();
+    svg.append('text').attr('x', m.l).attr('y', t2 + 4).attr('fill', muted).attr('font-size', 11).attr('font-weight', 600).text('ROAS del día (ventas ÷ pauta con IVA)');
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).tickValues([0, 1.1, 2].filter((v) => v <= y2.domain()[1])).tickFormat((v) => dec.format(v) + 'x').tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
+    [[2, '#A3E635', 'meta 2,0'], [1.1, '#FB7185', 'apagar ≤ 1,1']].forEach(([v, c, t]) => {
+      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(v)).attr('y2', y2(v)).attr('stroke', c).attr('stroke-opacity', 0.45).attr('stroke-dasharray', '4 4');
+      svg.append('text').attr('x', W - m.r).attr('y', y2(v) - 3).attr('text-anchor', 'end').attr('font-size', 9.5).attr('style', 'fill:' + c + ';opacity:.85').text(t);
+    });
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', b2).attr('y2', b2).attr('stroke', linea0);
+    const colR = (r) => (r >= 2 ? '#A3E635' : r <= 1.1 ? '#FB7185' : tc('#E8EDF7'));
+    const cxOf = (d) => x(d.fecha) + x.bandwidth() / 2;
+    svg.append('path').attr('d', d3.line().defined((d) => d.roas !== null).x(cxOf).y((d) => y2(d.roas))(dias)).attr('fill', 'none').attr('stroke', tc('rgba(232,237,247,.35)')).attr('stroke-width', 1.5);
     const pts = dias.filter((d) => d.roas !== null);
-    const linea = d3.line().x((d) => x(d.fecha) + x.bandwidth() / 2).y((d) => y2(d.roas)).curve(d3.curveMonotoneX);
-    svg.append('path').attr('d', linea(pts)).attr('fill', 'none').attr('stroke', '#A3E635').attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('style', 'filter: drop-shadow(0 0 4px #A3E63599)');
-    svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (d) => x(d.fecha) + x.bandwidth() / 2).attr('cy', (d) => y2(d.roas)).attr('r', 3).attr('fill', tc('#0A1120')).attr('stroke', '#A3E635');
-    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(2)).attr('y2', y2(2)).attr('stroke', 'rgba(163,230,53,.35)').attr('stroke-dasharray', '4 4');
-    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', cxOf).attr('cy', (d) => y2(d.roas)).attr('r', 4).attr('fill', (d) => colR(d.roas)).attr('stroke', tc('#0A1120')).attr('stroke-width', 1.5);
+    if (cabeR) svg.append('g').selectAll('text').data(pts).join('text').attr('x', cxOf).attr('y', (d) => y2(d.roas) - 8).attr('text-anchor', 'middle').attr('font-size', paso >= 52 ? 10.5 : 9).attr('font-weight', 600).attr('style', (d) => 'fill:' + colR(d.roas)).text((d) => dec.format(d.roas));
+    // ----- Interacción -----
+    const resalte = svg.append('rect').attr('y', m.t - 18).attr('height', H - m.t + 18 - m.b + 6).attr('width', paso).attr('fill', tc('rgba(255,255,255,.05)')).attr('pointer-events', 'none').attr('opacity', 0);
+    svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', W - m.l - m.r).attr('height', H - m.b).attr('fill', 'transparent')
       .on('mousemove', (ev) => {
-        const [mx] = d3.pointer(ev); const i = Math.max(0, Math.min(dias.length - 1, Math.floor((mx - m.l) / x.step())));
-        const d = dias[i];
-        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fLarga(d.fecha), 'd'], ['Pauta con IVA ' + cop.format(d.gasto_iva), '', '#F5B800'], ['Utilidad ' + cop.format(d.ganancia), '', '#2DD4BF'], ['ROAS ' + (d.roas === null ? '—' : dec.format(d.roas) + 'x'), '', '#A3E635'], ['Conversaciones ' + num.format(d.conversaciones), 'd']]);
-      }).on('mouseleave', ocultarTip);
+        const [mx] = d3.pointer(ev);
+        const d = dias.reduce((b, q) => (Math.abs(cxOf(q) - mx) < Math.abs(cxOf(b) - mx) ? q : b), dias[0]);
+        resalte.attr('x', x(d.fecha) - (paso - x.bandwidth()) / 2).attr('opacity', 1);
+        const u = Math.round(d.ventas_v - d.gasto_iva);
+        mostrarTip(caja, mx * (caja.clientWidth / W), 20, [[fLarga(d.fecha), 'd'], ['Ventas ' + cop.format(d.ventas_v) + (d.ventas_n !== undefined ? ' (' + num.format(d.ventas_n || 0) + ')' : ''), '', '#2DD4BF'], ['Pauta con IVA ' + cop.format(d.gasto_iva), '', '#F5B800'], ['Utilidad ' + (u >= 0 ? '+' : '') + cop.format(u), u >= 0 ? 'ag-pos' : 'ag-neg'], ['ROAS ' + (d.roas === null ? '—' : dec.format(d.roas) + 'x'), '', d.roas === null ? null : colR(d.roas)], ['Conversaciones ' + num.format(d.conversaciones || 0), 'd']]);
+      }).on('mouseleave', () => { resalte.attr('opacity', 0); ocultarTip(); });
   };
 
   // ---------- Gráfico de líneas ----------
@@ -448,22 +485,19 @@
   const fHora = (h) => String(h).padStart(2, '0') + ':00';
   const barrasHora = (caja, datos) => {
     caja.replaceChildren();
-    const W = Math.max(caja.clientWidth, 300), H = 280, m = { t: 22, r: 40, b: 30, l: 56 };
+    const W = Math.max(caja.clientWidth, 300), H = 280, m = { t: 22, r: 16, b: 30, l: 56 };
     const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
     const x = d3.scaleBand(HORAS, [m.l, W - m.r]).padding(0.22);
-    const y = d3.scaleLinear([0, Math.max(1, d3.max(datos, (d) => d.cop) || 1)], [H - m.b, m.t]).nice();
-    const y2 = d3.scaleLinear([0, Math.max(2, d3.max(datos, (d) => d.n) || 2)], [H - m.b, m.t]).nice();
+    const y = d3.scaleLinear([0, Math.max(1, d3.max(datos, (d) => d.cop) || 1) * 1.1], [H - m.b, m.t]).nice();
     svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).attr('stroke', tc('rgba(255,255,255,.06)'));
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => '$' + corto.format(v)).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
-    svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(4).tickFormat((v) => (Number.isInteger(v) ? num.format(v) : '')).tickSize(0).tickPadding(6)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove());
     const cada = W < 520 ? 3 : W < 800 ? 2 : 1;
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(HORAS.filter((h) => h % cada === 0)).tickFormat((h) => String(h).padStart(2, '0') + 'h').tickSize(0).tickPadding(10)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').attr('stroke', tc('rgba(255,255,255,.12)')));
     const top = d3.max(datos, (d) => d.cop) || 0;
     svg.append('g').selectAll('rect').data(datos).join('rect').attr('x', (d) => x(d.h)).attr('width', x.bandwidth()).attr('y', (d) => y(d.cop)).attr('height', (d) => Math.max(d.cop ? 1 : 0, y(0) - y(d.cop))).attr('rx', 3)
       .attr('fill', '#F5B800').attr('fill-opacity', (d) => (top && d.cop === top ? 1 : 0.55));
-    const linea = d3.line().x((d) => x(d.h) + x.bandwidth() / 2).y((d) => y2(d.n)).curve(d3.curveMonotoneX);
-    svg.append('path').attr('d', linea(datos)).attr('fill', 'none').attr('stroke', '#2DD4BF').attr('stroke-width', 2).attr('stroke-linecap', 'round').attr('style', 'filter: drop-shadow(0 0 4px #2DD4BF99)');
-    svg.append('g').selectAll('circle').data(datos.filter((d) => d.n)).join('circle').attr('cx', (d) => x(d.h) + x.bandwidth() / 2).attr('cy', (d) => y2(d.n)).attr('r', 3).attr('fill', tc('#0A1120')).attr('stroke', '#2DD4BF');
+    svg.append('g').selectAll('text').data(datos.filter((d) => d.n)).join('text').attr('x', (d) => x(d.h) + x.bandwidth() / 2).attr('y', (d) => y(d.cop) - 6).attr('text-anchor', 'middle')
+      .attr('font-size', x.bandwidth() >= 14 ? 11 : 9).attr('font-weight', 700).attr('style', 'fill:#2DD4BF').text((d) => num.format(d.n));
     svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
       .on('mousemove', (ev) => {
         const [mx] = d3.pointer(ev); const i = Math.max(0, Math.min(23, Math.floor((mx - m.l) / x.step())));
@@ -535,7 +569,7 @@
     const t1 = document.createElement('b'); t1.textContent = 'Día a día · ' + f.nombre;
     const t2 = document.createElement('span'); t2.textContent = fLarga(p.desde) + ' al ' + fLarga(p.hasta);
     h.append(t1, t2); box.appendChild(h);
-    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span>'; box.appendChild(ley);
     const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
     requestAnimationFrame(() => { try { combo(ch, dias); } catch (e) { console.error(e); } });
     // Lectura
@@ -674,7 +708,7 @@
     const t2 = document.createElement('span'); t2.textContent = fLarga(ini) + ' al ' + fLarga(fin) + (a.escala ? ' · escala completa: ' + a.ads.length + ' anuncios sumados (' + a.ads.map((x) => x.ad_id).join(', ') + ')' : ' · Ad ID ' + a.ad_id);
     h.append(t1, t2); box.appendChild(h);
     if (serie.length > 1) {
-      const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+      const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span>'; box.appendChild(ley);
       const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
       requestAnimationFrame(() => { try { combo(ch, serie); } catch (e) { console.error(e); } });
     }
@@ -855,7 +889,7 @@
       const g = {}; D.filter((r) => r.nivel === 'campana' && (!paisSel || paisCamp[r.id] === paisSel)).forEach((r) => { g[r.id] = (g[r.id] || 0) + r.gasto; });
       ids = Object.entries(g).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => k);
     } else ids = ORDEN.filter((x) => (!paisSel || x === paisSel) && D.some((r) => r.nivel === 'pais' && r.id === x && (r.gasto > 0 || r.ventas_cop > 0)));
-    $('g-nota').textContent = (porCampana ? 'Las 8 campañas con más gasto' + (paisSel ? ' de ' + paisSel : '') : paisSel ? paisSel : 'Cada país') + ': pauta con IVA, utilidad y ROAS de cada día, igual que en el Resumen.';
+    $('g-nota').textContent = (porCampana ? 'Las 8 campañas con más gasto' + (paisSel ? ' de ' + paisSel : '') : paisSel ? paisSel : 'Cada país') + ': lo que vendió y lo que costó la pauta cada día, la utilidad del día encima y el ROAS abajo.';
     grid.replaceChildren();
     if (!ids.length) { const d = document.createElement('p'); d.className = 'ag-empty'; d.textContent = 'Sin datos en el periodo.'; grid.appendChild(d); dibujarVida(); return; }
     ids.forEach((id) => {
@@ -934,7 +968,7 @@
       const c = document.createElement('div'); const x1 = document.createElement('span'); x1.textContent = l; const x2 = document.createElement('b'); x2.textContent = v; const x3 = document.createElement('em'); x3.textContent = sub; if (l === 'Utilidad') x2.className = a.ganancia >= 0 ? 'ag-pos' : 'ag-neg'; c.append(x1, x2, x3); k.appendChild(c);
     });
     box.appendChild(k);
-    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span><i style="background:var(--ag-teal)"></i>Utilidad</span><span><i style="background:#A3E635"></i>ROAS</span>'; box.appendChild(ley);
+    const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span>'; box.appendChild(ley);
     const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
     const serie = a.serie.map((x) => ({ ...x, gasto_iva: Math.round(x.gasto * 1.19), ganancia: Math.round(x.ventas_cop - x.gasto * 1.19), roas: x.gasto > 0 ? Math.round((x.ventas_cop / (x.gasto * 1.19)) * 100) / 100 : null }));
     requestAnimationFrame(() => { try { combo(ch, serie, 260); } catch (e) { console.error(e); } });
