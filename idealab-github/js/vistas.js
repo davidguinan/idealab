@@ -1587,7 +1587,7 @@
     const l1 = document.createElement('p'); l1.className = 'crh-l';
     const b1 = document.createElement('b'); b1.textContent = 'Se pautaron ' + num.format(pautados.length) + (pautados.length === 1 ? ' creativo' : ' creativos') + ' (' + rango + ')';
     const nuevos = pautados.filter((x) => x.ps.some((p) => p.nuevo)).length;
-    l1.append(b1, document.createTextNode(pautados.length ? ': ' + cods(pautados.map((x) => x.c)) + ' — ' + num.format(nuevos) + (nuevos === 1 ? ' empezó' : ' empezaron') + ' en este periodo y ' + num.format(pautados.length - nuevos) + ' ' + (pautados.length - nuevos === 1 ? 'venía' : 'venían') + ' pautando de antes.' : '.'));
+    l1.append(b1, document.createTextNode(pautados.length ? ': ' + num.format(nuevos) + (nuevos === 1 ? ' empezó' : ' empezaron') + ' en este periodo y ' + num.format(pautados.length - nuevos) + ' ' + (pautados.length - nuevos === 1 ? 'venía' : 'venían') + ' pautando de antes.' : '.'));
     const l2 = document.createElement('p'); l2.className = 'crh-l2';
     l2.textContent = 'Se subieron ' + num.format(subidos.length) + (subidos.length === 1 ? ' creativo' : ' creativos') + (subidos.length ? ': ' + cods(subidos) : '') + '.';
     res.append(l1, l2);
@@ -1596,34 +1596,77 @@
       ['arte', 'peque', 'hilo'].forEach((p) => { const d = document.createElement('span'); d.className = 'crh-chip p-' + p; d.textContent = CR_PROD_NOM[p] + ': ' + num.format(pautados.filter((x) => x.c.producto === p).length) + ' a pautar · ' + num.format(subidos.filter((x) => x.producto === p).length) + ' subidos'; k.appendChild(d); });
       res.appendChild(k);
     }
-    if (!pautados.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún creativo salió a pautar en este periodo.'; grid.appendChild(e); return; }
-    pautados.forEach(({ c, ps }) => {
-      const key = (c.producto || pr) + '|' + c.codigo;
-      const card = document.createElement('article'); card.className = 'crh-card';
-      const th = document.createElement('div'); th.className = 'crh-th';
-      if (crhPlay === key && c.id && c.tipo === 'Video') {
-        const f = document.createElement('iframe'); f.src = 'https://drive.google.com/file/d/' + encodeURIComponent(c.id) + '/preview'; f.allow = 'autoplay; fullscreen'; f.allowFullscreen = true; f.title = c.codigo; th.appendChild(f);
-      } else {
-        const url = crMiniatura(c);
-        if (url) { const im = document.createElement('img'); im.loading = 'lazy'; im.alt = c.codigo; im.referrerPolicy = 'no-referrer'; im.src = url; im.onerror = () => im.remove(); th.appendChild(im); }
-        if (c.id) { const ic = document.createElement('span'); ic.className = 'cr-ic' + (c.tipo === 'Video' ? ' vid' : ''); ic.textContent = c.tipo === 'Video' ? '▶' : '⤢'; th.appendChild(ic); th.classList.add('click'); th.title = c.tipo === 'Video' ? 'Reproducir ' + c.codigo : 'Ver ' + c.codigo + ' en grande'; th.addEventListener('click', () => { if (c.tipo === 'Video') { crhPlay = key; dibujarHistoricoCr(lista, pr); } else crVisor(c); }); }
-      }
-      card.appendChild(th);
-      const bd = document.createElement('div'); bd.className = 'crh-bd';
-      const t = document.createElement('div'); t.className = 'crh-t';
-      const cb = document.createElement('b'); cb.textContent = c.codigo; t.appendChild(cb);
-      if (pr === 'todos') { const pc = document.createElement('span'); pc.className = 'crh-chip p-' + c.producto; pc.textContent = CR_PROD_NOM[c.producto]; t.appendChild(pc); }
-      bd.appendChild(t);
-      if (c.por) { const q = document.createElement('small'); q.textContent = 'Subido por ' + c.por; bd.appendChild(q); }
-      const en = document.createElement('small'); en.className = 'crh-enf'; en.textContent = '🎯 ' + (c.enfoque || 'sin enfoque'); bd.appendChild(en);
-      const pl = document.createElement('div'); pl.className = 'crh-ps';
-      ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + crhF(p.f) + ' – ' + (p.fin ? crhF(p.fin) : 'sigue'); if (!p.fin) x.className = 'vivo'; pl.appendChild(x); });
-      // Días que pautó dentro de este periodo (ej. «del 1 al 5» si murió el 5)
-      { const ini = ps.map((p) => (p.f > desde ? p.f : desde)).sort()[0], fins = ps.map((p) => { const f = p.fin || HOY; return f < hasta ? f : hasta; }).sort(), fin = fins[fins.length - 1];
-        const dd = document.createElement('small'); dd.textContent = 'En este periodo: del ' + crhF(ini) + ' al ' + crhF(fin) + (ps.some((p) => !p.fin) && fin >= HOY ? ' (sigue)' : ''); bd.appendChild(dd); }
-      bd.appendChild(pl);
-      card.appendChild(bd); grid.appendChild(card);
+    // ---- Análisis del periodo: nombre de cada creativo con sus anuncios, pauta, ventas y ROAS (sin videos) ----
+    const sinPlata = window.idealabRol === 'creativos';
+    const normCod = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^V(?=\d)/, 'VD').replace(/^IM(?=\d)/, 'IMG');
+    const prodCamp = (c) => (/(^|[^A-Z0-9])HILO([^A-Z]|$)/i.test(c) ? 'hilo' : /(^|[^A-Z0-9])DEVO([^A-Z]|$)/i.test(c) ? 'peque' : /(^|[^A-Z0-9])PEQ(UE)?([^A-Z]|$)/i.test(c) ? 'viejo' : 'arte');
+    const VA = dash.data('vida_ads'), hayVida = VA.status === 'ok';
+    const porCod = {};
+    (hayVida ? VA.data : []).forEach((ad) => {
+      const pd = prodCamp(String(ad.campana || '')); if (pr !== 'todos' && pd !== pr) return;
+      const dd = (ad.serie || []).filter((x) => x.fecha >= desde && x.fecha <= hasta);
+      const g = dd.reduce((t, x) => t + (x.gasto || 0), 0); if (!(g > 0)) return;
+      const k = pd + '|' + normCod(ad.anuncio);
+      const r = (porCod[k] = porCod[k] || { ads: [], gasto: 0, n: 0, cop: 0, conv: 0, dias: new Set(), vivo: false, paises: new Set(), codigo: normCod(ad.anuncio), producto: pd });
+      r.ads.push(ad); r.gasto += g; r.n += dd.reduce((t, x) => t + (x.ventas_n || 0), 0); r.cop += dd.reduce((t, x) => t + (x.ventas_cop || 0), 0); r.conv += dd.reduce((t, x) => t + (x.conversaciones || 0), 0);
+      dd.filter((x) => x.gasto > 0).forEach((x) => r.dias.add(x.fecha)); if (ad.activo) r.vivo = true; if (ad.pais) r.paises.add(ad.pais);
     });
+    const filasA = pautados.map(({ c, ps }) => {
+      const k = (c.producto || pr) + '|' + normCod(c.codigo), v = porCod[k]; if (v) v.usado = true;
+      return { c, ps, v };
+    });
+    // Anuncios que pautaron con un código que no está en la biblioteca: también cuentan
+    Object.values(porCod).filter((v) => !v.usado).forEach((v) => filasA.push({ c: { codigo: v.codigo || '(sin código)', producto: v.producto, sinFicha: true }, ps: [...v.paises].map((pa) => ({ pais: pa, f: v.ads.filter((a) => a.pais === pa).map((a) => a.inicio).sort()[0], fin: v.ads.some((a) => a.pais === pa && a.activo) ? '' : v.ads.filter((a) => a.pais === pa).map((a) => a.fin).sort().slice(-1)[0], nuevo: true })), v }));
+    const IVA = 1.19;
+    const estadoDe = (c, ps, v) => {
+      const sigue = ps.some((p) => !p.fin) || (v && v.vivo);
+      const rd = c.rendimiento || {};
+      const esc = !!rd.escalado || (v && v.ads.some((a) => /(^|[^A-Z])ESC/i.test(a.campana || '')));
+      if (sigue) return esc ? ['Escalado · sigue', 'ok'] : ['En testeo · sigue', 'vivo'];
+      return esc ? ['Escaló y se apagó', 'off'] : ['Murió en testeo', 'muerto'];
+    };
+    filasA.forEach((f) => { f.est = estadoDe(f.c, f.ps, f.v); f.giva = f.v ? Math.round(f.v.gasto * IVA) : 0; f.cop = f.v ? Math.round(f.v.cop) : 0; f.roas = f.giva > 0 ? f.cop / f.giva : null; });
+    filasA.sort((x, y) => (y.cop - x.cop) || (y.giva - x.giva) || String(x.c.codigo).localeCompare(String(y.c.codigo)));
+    const nAds = filasA.reduce((t, f) => t + (f.v ? f.v.ads.length : 0), 0);
+    const cuenta = (t) => filasA.filter((f) => f.est[0] === t).length;
+    const tG = filasA.reduce((t, f) => t + f.giva, 0), tV = filasA.reduce((t, f) => t + f.cop, 0), tN = filasA.reduce((t, f) => t + (f.v ? f.v.n : 0), 0);
+    const kp = document.createElement('div'); kp.className = 'crh-kpis';
+    const kpi = (n, l, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; const b = document.createElement('b'); b.textContent = n; const sp = document.createElement('span'); sp.textContent = l; d.append(b, sp); kp.appendChild(d); };
+    kpi(hayVida ? num.format(nAds) : '—', 'anuncios usados');
+    kpi(num.format(filasA.length), 'creativos pautados');
+    kpi(num.format(cuenta('En testeo · sigue') + cuenta('Escalado · sigue')), 'siguen pautando', 'vivo');
+    kpi(num.format(cuenta('Escalado · sigue') + cuenta('Escaló y se apagó')), 'escalaron', 'ok');
+    kpi(num.format(cuenta('Murió en testeo')), 'murieron en testeo', 'muerto');
+    if (!sinPlata && hayVida) { kpi(cop.format(tG), 'pauta con IVA'); kpi(num.format(tN) + ' · ' + cop.format(tV), 'ventas atribuidas'); kpi(tG > 0 ? dec.format(tV / tG) + 'x' : '—', 'ROAS del periodo', tG > 0 && tV / tG >= 2 ? 'ok' : tG > 0 && tV / tG <= 1.1 ? 'muerto' : ''); }
+    res.appendChild(kp);
+    if (!filasA.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Ningún creativo salió a pautar en este periodo.'; grid.appendChild(e); return; }
+    const sc = document.createElement('div'); sc.className = 'ag-scroll'; sc.style.maxHeight = 'none';
+    const t = document.createElement('table'); t.className = 'ag-table crh-tabla'; sc.appendChild(t); grid.appendChild(sc);
+    const cols = [['Creativo', ''], ['Resultado', ''], ['Países y fechas', ''], ['Días', 'num'], ['Anuncios', 'num'], ...(sinPlata ? [] : [['Pauta IVA', 'num'], ['Ventas', 'num'], ['Facturación', 'num'], ['ROAS', 'num']]), ...(sinPlata ? [['Rendimiento', '']] : [])];
+    const tr = t.createTHead().insertRow(); cols.forEach(([n, cl]) => { const th = document.createElement('th'); th.textContent = n; if (cl) th.className = cl; tr.appendChild(th); });
+    const tb = t.createTBody();
+    filasA.forEach(({ c, ps, v, est, giva, cop: fc, roas }) => {
+      const r = tb.insertRow();
+      const td0 = r.insertCell(); const nb = document.createElement('b'); nb.textContent = c.codigo; td0.appendChild(nb);
+      if (c.tipo) td0.append(' ', Object.assign(document.createElement('small'), { textContent: c.tipo }));
+      if (pr === 'todos' && CR_PROD_NOM[c.producto]) { const pc = document.createElement('span'); pc.className = 'crh-chip p-' + c.producto; pc.style.marginLeft = '6px'; pc.textContent = CR_PROD_NOM[c.producto]; td0.appendChild(pc); }
+      const sub = document.createElement('div'); sub.className = 'crh-sub'; sub.textContent = c.sinFicha ? 'No está en la biblioteca (nombre del anuncio en Meta)' : (c.enfoque ? '🎯 ' + c.enfoque : 'sin enfoque') + (c.por ? ' · subido por ' + c.por : ''); td0.appendChild(sub);
+      const td1 = r.insertCell(); const pe = document.createElement('span'); pe.className = 'crh-est ' + est[1]; pe.textContent = est[0]; td1.appendChild(pe);
+      const td2 = r.insertCell(); const pl = document.createElement('div'); pl.className = 'crh-ps';
+      ps.forEach((p) => { const x = document.createElement('span'); x.textContent = p.pais + ' · ' + (p.f ? crhF(p.f) : '—') + ' – ' + (p.fin ? crhF(p.fin) : 'sigue'); if (!p.fin) x.className = 'vivo'; pl.appendChild(x); }); td2.appendChild(pl);
+      const td3 = r.insertCell(); td3.className = 'num'; td3.textContent = v ? num.format(v.dias.size) : '—';
+      const td4 = r.insertCell(); td4.className = 'num'; td4.textContent = v ? num.format(v.ads.length) : '—';
+      if (v) td4.title = v.ads.map((a) => a.anuncio + ' · ' + a.campana + (a.activo ? ' (activo)' : ' (apagado)')).join('\n');
+      if (!sinPlata) {
+        const c5 = r.insertCell(); c5.className = 'num'; c5.textContent = v ? cop.format(giva) : '—';
+        const c6 = r.insertCell(); c6.className = 'num'; c6.textContent = v ? num.format(v.n) : '—';
+        const c7 = r.insertCell(); c7.className = 'num'; c7.textContent = v ? cop.format(fc) : '—';
+        const c8 = r.insertCell(); c8.className = 'num ' + (roas === null ? '' : roas >= 2 ? 'ag-pos' : roas <= 1.1 ? 'ag-neg' : ''); c8.textContent = roas === null ? '—' : dec.format(roas) + 'x';
+      } else { const c9 = r.insertCell(); c9.textContent = (c.rendimiento && (c.rendimiento.nivel || '')) || '—'; }
+    });
+    const nt = document.createElement('p'); nt.className = 'ag-note'; nt.style.marginTop = '8px';
+    nt.textContent = 'Cuenta todo lo que pautó en ' + rango + ', aunque se haya apagado en el testeo. «Anuncios» = anuncios de Meta que usaron ese creativo y gastaron en el periodo (pasa el mouse para ver cuáles). Pauta, ventas y ROAS son solo de los días del periodo, con las ventas atribuidas por AD ID en VEN 2026.';
+    grid.appendChild(nt);
   }
   ['crh-tipo', 'crh-per'].forEach((id) => $(id).addEventListener('change', () => { if (id === 'crh-tipo') $('crh-per').dataset.firma = ''; crhPlay = null; try { const C = dash.data('creativos'); if (C.status === 'ok') dibujarHistoricoCr(C.data, window.idealabCreativos ? window.idealabCreativos.producto() : 'arte'); } catch (e) { console.error(e); } }));
   function dibujarCreativos() {
