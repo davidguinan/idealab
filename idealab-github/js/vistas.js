@@ -2466,7 +2466,7 @@
     kpi('En mis cuentas', cop_.format(bancos), CQ_BANCOS.join(' · '));
     kpi('En cuentas de proveedores', cop_.format(prov), 'Pasado a pesos');
     kpi('Total que tengo', cop_.format(tengo));
-    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base));
+    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : ''));
     const cuadra = Math.abs(dif) < 1000;
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
     if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
@@ -2480,7 +2480,10 @@
     if (!t) { cqCtx = null; return; }
     const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
     const base = fb && fb.valor ? fb.valor : 0;
-    cqCtx = { t, filasLP, paises, base, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base) };
+    // Descuadres cruzados con la comisión del proveedor: esa plata ya no está, así que baja lo que debería tener
+    const cruces = paises.map((p) => { const r = filasLP.find((x) => x.periodo === t.periodo && x.pais === p); if (!r) return null; const cn = comisionNeta(r); const abs = Math.max(0, Math.round((r.comision || 0) - (cn.cop || 0))); return cn.desc.n && abs ? { pais: p, cop: abs } : null; }).filter(Boolean);
+    const cruzado = cruces.reduce((x, c) => x + c.cop, 0);
+    cqCtx = { t, filasLP, paises, base, cruces, cruzado, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
     $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se guarda solo y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
@@ -2492,6 +2495,7 @@
     if (t.diezmo) lin('Diezmo', t.diezmo);
     lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
     lin('Base', base, 'Valor fijo del reparto');
+    cruces.forEach((c) => lin('− Descuadre cruzado · ' + c.pais, -c.cop, 'Plata que falta, descontada de la comisión del proveedor'));
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
     // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
