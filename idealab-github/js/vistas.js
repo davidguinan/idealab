@@ -2435,9 +2435,14 @@
     inp.value = cqBorr[c.clave] && cqBorr[c.clave].monto !== undefined ? cqBorr[c.clave].monto : cqMiles(vv.monto);
     inp.setAttribute('aria-label', 'Saldo en ' + c.nombre);
     const cop = document.createElement('div'); cop.className = 'cq-cop';
+    // Tasa del año de esta moneda, al lado de su saldo (una por moneda, sirve todo el año)
+    const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa ' + cqAnio();
+    const ponerTasa = () => { const m = cqValor(c).moneda; if (m === 'COP') { tas.hidden = true; return; } tas.hidden = false; const k = cqClaveTasa(m); tas.title = 'Tasa ' + cqAnio() + ': pesos por 1 ' + m; tas.setAttribute('aria-label', tas.title); if (document.activeElement !== tas) tas.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(m)); };
+    tas.addEventListener('input', () => { const k = cqClaveTasa(cqValor(c).moneda); cqBorr[k] = { tasa: tas.value }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
     const pintar = () => {
+      ponerTasa();
       const v = cqValor(c);
-      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'tasa ' + cqAnio() + ': ' + cqTasaTxt(v.tasa) : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'sin tasa');
+      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
       cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop_.format(v.cop); cop.hidden = v.moneda === 'COP';
     };
     const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
@@ -2447,23 +2452,8 @@
       const mo = document.createElement('select'); mo.className = 'ag-sel'; mo.append(new Option('COP', 'COP'), new Option('USD', 'USD')); mo.value = vv.moneda === 'USD' ? 'USD' : 'COP';
       mo.addEventListener('change', () => set('moneda', mo.value)); ins.append(mo);
     }
-    ins.append(inp);
+    ins.append(inp, tas);
     row.append(a, ins, cop); cont.appendChild(row); cqPintores.push(pintar); pintar();
-  }
-  // Casillas de la tasa del año: COP por 1 unidad de cada moneda
-  function cqTasas(cont) {
-    cont.replaceChildren();
-    cqMonedas().forEach((mon) => {
-      const k = cqClaveTasa(mon);
-      const row = document.createElement('div'); row.className = 'cq-fila';
-      const a = document.createElement('div'); a.textContent = mon + (mon === 'USD' ? ' (Global 66)' : ''); const sm = document.createElement('small'); sm.textContent = 'Pesos por 1 ' + mon + ' · año ' + cqAnio(); a.appendChild(sm);
-      const ins = document.createElement('div'); ins.className = 'cq-ins';
-      const inp = document.createElement('input'); inp.className = 'ag-in cq-tasa'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'tasa';
-      inp.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(mon));
-      inp.setAttribute('aria-label', 'Tasa ' + cqAnio() + ' de ' + mon);
-      inp.addEventListener('input', () => { cqBorr[k] = { tasa: inp.value }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
-      ins.append(inp); row.append(a, ins); cont.appendChild(row);
-    });
   }
   const cop_ = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
   function cqTotales() {
@@ -2513,8 +2503,6 @@
         const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
         cs.forEach((c) => cqFila(c, c.grupo === 'banco' ? bq : pq));
         if (!cs.some((c) => c.grupo === 'prov')) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'No hay países con moneda distinta al peso.'; pq.appendChild(e); }
-        $('cq-tasas-t').textContent = 'Tasa de cambio ' + cqAnio() + ' (la pones tú)';
-        cqTasas($('cq-tasas'));
         if (!cqTimer && !cqGuardando) $('cq-act').textContent = Object.keys(cqBorr).length ? 'Hay cambios sin guardar: se guardan solos…' : cqTextoAct();
       }
     }
