@@ -2489,6 +2489,8 @@
     kpi('En mis cuentas', cop_.format(bancos), CQ_BANCOS.join(' · '));
     kpi('En cuentas de proveedores', cop_.format(prov), 'Pasado a pesos');
     kpi('Total que tengo', cop_.format(tengo));
+    // Mientras llega la pauta real de Meta, la utilidad sale con Meta_diario (incompleto) y el resultado saltaría: se espera
+    if (!window.idealabVivoListo) { kpi('Debería tener', 'Calculando…', 'Esperando la pauta real de Meta'); return; }
     kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : ''));
     const cuadra = Math.abs(dif) < 1000;
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');

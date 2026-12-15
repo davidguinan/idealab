@@ -427,16 +427,16 @@
     // Los meses anteriores a dic 2026 (cierres por quincena) no se vuelven a pedir más atrás que antes, para no mover sus cifras.
     let desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
     if (desde.slice(0, 7) < (window.IDEALAB_MENSUAL_DESDE || '2026-12')) desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 16)).toISOString().slice(0, 10);
-    if (desde > ayer) return;
+    if (desde > ayer) { window.idealabVivoListo = true; return; }
     vivoPidiendo = true;
     try {
       const j = await pedir({ accion: 'meta_dia', desde, hasta: ayer });
       const filas = (j.filas || []).map((r) => ({ ...r }));
       try { renombrarCuentas(filas); } catch (e) { (window.idealabErroresCarga = window.idealabErroresCarga || []).push('Nombres de las cuentas (pauta en vivo): ' + (e.message || e)); }
-      window.idealabVivoRango = { desde, hasta: ayer };
+      window.idealabVivoRango = { desde, hasta: ayer }; window.idealabVivoListo = true;
       fijar('meta_vivo', { status: 'ok', data: filasMeta(filas).rows.filter((r) => r.moneda === 'COP' && r.fecha) });
       calcular();
-    } catch (e) { console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
+    } catch (e) { window.idealabVivoListo = true; calcular(); console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
     vivoPidiendo = false;
   };
 
