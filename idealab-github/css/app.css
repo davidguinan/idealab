@@ -1006,3 +1006,11 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 .cq-prov-pais .v { font-variant-numeric: tabular-nums; font-weight: 600; }
 .cq-prov-pais small, .cq-prov-det > small { color: var(--ag-muted); font-size: 11.5px; display: block; }
 .cq-ins .ag-in.cq-auto { opacity: .85; cursor: default; border-style: dashed; }
+.cq-fila.cq-fila-prov { grid-template-columns: minmax(90px, 1fr) auto; }
+.cq-fila-prov .cq-ins { flex-wrap: nowrap; }
+.cq-fila-prov .cq-ins .ag-in { width: 104px; }
+.cq-fila-prov .cq-ins .cq-tasa { width: 78px; }
+.cq-copbox { width: 112px; padding: 8px 10px; border-radius: 8px; background: rgba(var(--ag-acc-rgb),.07); border: 1px solid rgba(var(--ag-acc-rgb),.25); text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; box-sizing: border-box; }
+.cq-ins .cq-tasa.cq-falta { border-color: rgba(248,113,113,.6); }
+.cq-ins .cq-tasa.cq-prov-dia { color: var(--ag-muted); font-style: italic; }
+@media (max-width: 520px) { .cq-fila.cq-fila-prov { grid-template-columns: minmax(0, 1fr); } .cq-fila-prov .cq-ins { justify-content: flex-start; } }

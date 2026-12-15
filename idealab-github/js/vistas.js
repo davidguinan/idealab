@@ -2399,6 +2399,7 @@
   // La tasa de cambio la pones tú una vez al año por moneda (filas «Tasa AAAA MON» en el mismo bloque).
   const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
   const CQ_LS = 'idealab_cuadre_borrador';
+  const CQ_MON_NOM = { CLP: 'Pesos chilenos', MXN: 'Pesos mexicanos', ARS: 'Pesos argentinos', VES: 'Bolívares', EUR: 'Euros', USD: 'Dólares', PEN: 'Soles' };
   const cqBorr = {}; let cqProvAbierto = false, cqFirma = '', cqCtx = null, cqPend = false, cqTimer = null, cqGuardando = false, cqOtraVez = false;
   let cqPintores = [];
   try { const d = JSON.parse(localStorage.getItem(CQ_LS) || 'null'); if (d && d.b) Object.assign(cqBorr, d.b); } catch (e) { /* sin respaldo */ }
@@ -2454,7 +2455,17 @@
     const pintar = () => {
       ponerTasa();
       const v = cqValor(c);
-      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + (c.grupo === 'prov' ? ' · automático' : '') + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
+      if (c.grupo === 'prov') {
+        // Igual de limpio que las cuentas en pesos: nombre, moneda y en una línea saldo · tasa · pesos
+        sm.textContent = CQ_MON_NOM[v.moneda] ? CQ_MON_NOM[v.moneda] + ' (' + v.moneda + ')' : v.moneda;
+        if (document.activeElement !== tas && v.fuente === 'cierre') tas.value = cqTasaTxt(v.tasa);
+        tas.classList.toggle('cq-falta', v.fuente === 'nada');
+        tas.title = v.fuente === 'anual' ? 'Tasa ' + cqAnio() + ' (fija todo el año)' : v.fuente === 'cierre' ? 'Sin tasa ' + cqAnio() + ': usa la del día (' + cqTasaTxt(v.tasa) + ') y cambia cada día. Escríbela para dejarla fija.' : 'Falta la tasa ' + cqAnio();
+        tas.classList.toggle('cq-prov-dia', v.fuente === 'cierre');
+        cop.textContent = cop_.format(v.cop); cop.hidden = false;
+        return;
+      }
+      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
       cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop_.format(v.cop); cop.hidden = v.moneda === 'COP';
     };
     const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
@@ -2464,8 +2475,8 @@
       const mo = document.createElement('select'); mo.className = 'ag-sel'; mo.append(new Option('COP', 'COP'), new Option('USD', 'USD')); mo.value = vv.moneda === 'USD' ? 'USD' : 'COP';
       mo.addEventListener('change', () => set('moneda', mo.value)); ins.append(mo);
     }
-    ins.append(inp, tas);
-    row.append(a, ins, cop); cont.appendChild(row); cqPintores.push(pintar); pintar();
+    if (c.grupo === 'prov') { cop.className = 'cq-copbox'; ins.append(inp, tas, cop); row.classList.add('cq-fila-prov'); row.append(a, ins); }
+    else { ins.append(inp, tas); row.append(a, ins, cop); } cont.appendChild(row); cqPintores.push(pintar); pintar();
   }
   const cop_ = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
   function cqTotales() {
