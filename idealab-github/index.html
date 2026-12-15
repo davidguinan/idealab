@@ -338,6 +338,25 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <p class="ag-note" id="rep-nota">Porcentajes de la pestaña Config.</p>
           <div class="ag-split" id="reparto" data-source="liquidacion"></div>
         </div>
+        <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="adelantos-card">
+          <div class="ag-top"><div><h2>Adelantos</h2><p class="ag-note">Plata que le das antes del cierre a un socio, una trabajadora o un proveedor. Se le descuenta de lo que le toca en el cierre que elijas (en el reparto, su desprendible y su comprobante sale lo que se le paga ya con el adelanto). Si el adelanto supera lo que le toca, lo que falta se le descuenta en el cierre siguiente. En el cuadre de caja se resta, porque esa plata ya salió de tus cuentas.</p></div>
+            <div class="ag-chips"><select class="ag-sel" id="adl-periodo" aria-label="Cierre de los adelantos"></select></div></div>
+          <div class="av-grid" id="adl-saldos" data-source="config"></div>
+          <h3 class="av-h3">Registrar adelanto</h3>
+          <div class="ag-form av-form">
+            <label>Para<select class="ag-sel" id="adl-quien"></select></label>
+            <label>Fecha<input class="ag-in" type="date" id="adl-fecha" min="2020-01-01" max="2099-12-31"></label>
+            <label>Monto (COP)<input class="ag-in" type="text" inputmode="numeric" id="adl-monto" placeholder="ej. 500.000"></label>
+            <label>Sale de<select class="ag-sel" id="adl-cuenta"><option>Daviplata</option><option>Nequi</option><option>Bancolombia</option><option>Global 66</option><option>Efectivo</option><option>Otra</option></select></label>
+            <label>Se descuenta del cierre de<select class="ag-sel" id="adl-per"></select></label>
+            <label class="av-nota">Nota (opcional)<input class="ag-in" id="adl-nota" placeholder="Motivo, referencia…"></label>
+            <button type="button" class="ag-btn pri" id="adl-guardar">Registrar adelanto</button>
+          </div>
+          <p class="ag-note" id="adl-disp"></p>
+          <p class="ag-msg" id="adl-msg"></p>
+          <div class="ag-scroll"><table class="ag-table" id="t-adelantos" data-source="config" data-row-key="id"></table></div>
+          <p class="ag-empty" id="adl-vacio" hidden>No hay adelantos en este cierre.</p>
+        </div>
         <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="meta-card">
           <div class="ag-top"><div><h2>Meta</h2><p class="ag-note">Meta de <b>utilidad libre para los socios</b>: lo que queda para Anthony y Alejandra después de gastos, pauta, proveedores, nómina, ahorro de la empresa y diezmo. Gris = el camino para llegar a la meta; verde = lo que llevamos.</p></div>
             <div class="ag-chips" id="meta-modo"><button type="button" class="ag-btn" data-m="mes" aria-pressed="true">Mensual</button><button type="button" class="ag-btn" data-m="anio" aria-pressed="false">Anual</button><select class="ag-sel" id="meta-sel" aria-label="Mes o año de la meta"></select></div></div>

@@ -1326,6 +1326,12 @@
     const neta = Math.max(0, Math.round((base - desc) * 100) / 100);
     return { local: neta, cop: local ? (r.tasa ? Math.round(neta * r.tasa) : 0) : Math.round(neta), desc: d, falta: Math.max(0, Math.round((desc - base) * 100) / 100) };
   };
+  // Adelanto que ya se le dio al proveedor (desde tus cuentas) en ese cierre, más lo que deba de antes: en COP y en su moneda
+  const adlProv = (r) => {
+    const e = adlEstado(r.periodo, '', 'proveedor:' + r.pais), c = (e.adel || 0) + (e.deuda || 0);
+    const local = r.moneda && r.moneda !== 'COP';
+    return { cop: c, local: local ? (r.tasa ? Math.round((c / r.tasa) * 100) / 100 : 0) : c };
+  };
   const nombreProv = (pais) => {
     const C = dash.data('config');
     const f = C.status === 'ok' ? C.data.find((c) => c.tipo === 'proveedor' && sinTilde(c.rol) === sinTilde(pais)) : null;
@@ -1374,7 +1380,7 @@
     const NAVY = [12, 22, 51], INK = [16, 24, 48], MUTED = [92, 104, 132], LINE = [222, 228, 240], CLARO = [196, 204, 224];
     const fl = banderaDe(r.pais);
     const local = r.moneda && r.moneda !== 'COP';
-    const cn = comisionNeta(r), comLoc = cn.local, comCop = cn.cop, quienRecibe = nombreProv(r.pais);
+    const cn = comisionNeta(r), adP = adlProv(r), comLoc = Math.max(0, Math.round((cn.local - adP.local) * 100) / 100), comCop = Math.max(0, Math.round(cn.cop - adP.cop)), quienRecibe = nombreProv(r.pais);
     const num_ = 'CP-' + String(r.periodo).replace(/[^0-9A-Za-z]/g, '') + '-' + sinTilde(r.pais).replace(/[^a-z]/g, '').slice(0, 3).toUpperCase();
     const emitido = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
     // «Del 1 al 31 de diciembre de 2026»
@@ -2100,6 +2106,7 @@
     campo('Pagado a', p.nombre);
     campo('Concepto', p.rol === 'socio' ? 'Participación de utilidades del periodo' : 'Pago por el trabajo del periodo');
     campo('Periodo', 'Del ' + largo(p.desde) + ' al ' + largo(p.hasta));
+    if (p.adelanto) { campo('Le corresponde en el periodo', cop.format(Math.round(p.bruto || 0))); campo('Adelantos ya recibidos', '− ' + cop.format(Math.round(p.adelanto))); }
     doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y - 6, W - M, y - 6);
     y += 2;
     doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, 28, 3, 3, 'F');
@@ -2291,7 +2298,7 @@
       const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), enviadoCop = mios.reduce((s0, a) => s0 + (a.cop || 0), 0);
       const desc = Math.round(descs.reduce((s0, a) => s0 + (a.monto || 0), 0) * 100) / 100;
       // El descuadre es plata que el proveedor ya no tiene: sale de su cuenta y se le descuenta de la comisión
-      const restante = Math.round((ventasL - enviado - desc) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), aEnviar = Math.round((restante - com) * 100) / 100;
+      const restante = Math.round((ventasL - enviado - desc) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), adP = r ? adlProv(r) : { cop: 0, local: 0 }, aEnviar = Math.round((restante - com + adP.local) * 100) / 100;
       const c = document.createElement('div'); c.className = 'av-c';
       const h = document.createElement('h4'); h.textContent = p.pais; const sm = document.createElement('small'); sm.textContent = (r ? num.format(r.ventas_n || 0) : 0) + ' ventas · ' + mon; h.appendChild(sm); c.appendChild(h);
       const ln = (lb, v, sub) => { const l = document.createElement('div'); l.className = 'av-l'; const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (sub) { const e = document.createElement('em'); e.textContent = sub; b.appendChild(e); } l.append(a, b); c.appendChild(l); };
@@ -2300,6 +2307,7 @@
       if (desc) ln('− Descuadre (' + descs.length + ')', fLocal(desc, mon), 'plata que falta: se descuenta de su comisión');
       ln('= Queda en su cuenta', fLocal(restante, mon));
       ln('− Comisión ' + num.format(r ? r.pct_prov : 10) + '% sobre la utilidad' + (desc ? ' (ya descontada)' : ''), fLocal(com, mon), (desc ? 'era ' + fLocal(comBruta, mon) + (desc > comBruta ? ' · el descuadre la supera por ' + fLocal(Math.round((desc - comBruta) * 100) / 100, mon) : '') : '') + (tq.completo ? '' : (desc ? ' · ' : '') + 'estimada: el periodo sigue abierto'));
+      if (adP.cop) ln('+ Adelanto que ya le diste', fLocal(adP.local, mon), cop.format(adP.cop) + ' desde tus cuentas: esa parte de su comisión ya la recibió');
       const t = document.createElement('div'); t.className = 'av-tot' + (aEnviar < 0 ? ' neg' : '');
       const a1 = document.createElement('span'); a1.textContent = aEnviar >= 0 ? (tq.completo ? 'Debe enviar' : 'Le quedaría por enviar') : 'Se le debe al proveedor';
       const b1 = document.createElement('b'); b1.textContent = fLocal(Math.abs(aEnviar), mon) + (r && r.tasa && mon !== 'COP' ? ' ≈ ' + cop.format(Math.round(Math.abs(aEnviar) * r.tasa)) : '');
@@ -2491,7 +2499,7 @@
     kpi('Total que tengo', cop_.format(tengo));
     // Mientras llega la pauta real de Meta, la utilidad sale con Meta_diario (incompleto) y el resultado saltaría: se espera
     if (!window.idealabVivoListo) { kpi('Debería tener', 'Calculando…', 'Esperando la pauta real de Meta'); return; }
-    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : ''));
+    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : '') + (cqCtx.adelantos ? ' − adelantos ' + cop_.format(cqCtx.adelantos) : ''));
     const cuadra = Math.abs(dif) < 1000;
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
     if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
@@ -2519,7 +2527,8 @@
     }).filter(Boolean);
     const cruzado = provPais.reduce((x, c) => x + (c.bruta - c.neta), 0);
     const provNeto = Math.round((t.proveedores || 0) - cruzado);
-    cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado) };
+    const adelantos = adlTotal(t.periodo);
+    cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
     $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se guarda solo y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
@@ -2554,6 +2563,7 @@
     if (t.diezmo) lin('Diezmo', t.diezmo);
     lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
     lin('Base', base, 'Valor fijo del reparto');
+    if (adelantos) lin('Adelantos ya entregados', -adelantos, 'Ya salieron de las cuentas: se descuentan al cierre');
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
     // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
@@ -2619,6 +2629,141 @@
   });
   window.addEventListener('beforeunload', (e) => { if (Object.keys(cqBorr).length) { cqRespaldo(); e.preventDefault(); e.returnValue = ''; } });
 
+  // ---------- Adelantos: plata que se le da antes del cierre a un socio, trabajador(a) o proveedor ----------
+  // Se guardan en la pestaña Config, columnas S:AA (S id · T fecha · U persona · V grupo · W monto COP · X cuenta de donde sale ·
+  // Y cierre al que se descuenta · Z nota · AA registrado). Grupo: «socio», «trabajador» o «proveedor:<país>».
+  // Al cierre se le resta de lo que le toca; si el adelanto supera lo suyo, lo que falta se le descuenta en el cierre siguiente.
+  let adlPer = null;
+  const adlLista = () => { const C = dash.data('config'); return C.status === 'ok' ? C.data.filter((r) => r.tipo === 'adelanto') : []; };
+  const adlClave = (nombre, grupo) => (/^proveedor/i.test(grupo || '') ? 'prov:' + sinTilde(String(grupo).split(':')[1] || '') : 'p:' + sinTilde(nombre));
+  const adlPeriodos = () => { const L = dash.data('liquidacion'); return L.status === 'ok' ? L.data.filter((r) => r.nivel === 'total' && (r.tipo === 'Quincena' || r.mensual)).sort((a, b) => a.desde.localeCompare(b.desde)) : []; };
+  // Lo que le toca a la persona en el cierre (a la fecha si sigue abierto)
+  function adlGanado(periodo, nombre, grupo) {
+    const L = dash.data('liquidacion'); if (L.status !== 'ok') return 0;
+    const t = L.data.find((r) => r.nivel === 'total' && r.periodo === periodo); if (!t) return 0;
+    if (/^proveedor/i.test(grupo || '')) {
+      const pais = sinTilde(String(grupo).split(':')[1] || ''), LP = dash.data('liquidacion_paises');
+      const r = LP.status === 'ok' ? LP.data.find((x) => x.periodo === periodo && sinTilde(x.pais) === pais) : null;
+      return r ? Math.max(0, comisionNeta(r).cop || 0) : 0;
+    }
+    if (grupo === 'socio') return Math.max(0, (/alejandra/i.test(nombre) ? t.socio2 : t.socio1) || 0);
+    const w = L.data.find((r) => r.nivel === 'trabajador' && r.periodo === periodo && sinTilde(r.nombre) === sinTilde(nombre));
+    return Math.max(0, (w && w.pago) || 0);
+  }
+  // Estado de una persona en un cierre: le toca, adelantos de este cierre, lo que quedó debiendo de antes y lo que se le paga
+  function adlEstado(periodo, nombre, grupo) {
+    const k = adlClave(nombre, grupo), mios = adlLista().filter((a) => adlClave(a.nombre, a.rol) === k);
+    const pers = adlPeriodos(), iSel = pers.findIndex((t) => t.periodo === periodo);
+    const suma = (p) => mios.filter((a) => a.periodo === p).reduce((s0, a) => s0 + (a.valor || 0), 0);
+    let deuda = 0;
+    if (iSel > 0 && mios.length) {
+      const iIni = Math.min(...mios.map((a) => pers.findIndex((t) => t.periodo === a.periodo)).filter((i) => i >= 0), iSel);
+      for (let i = iIni; i < iSel; i++) { const s0 = adlGanado(pers[i].periodo, nombre, grupo) - suma(pers[i].periodo) - deuda; deuda = s0 < 0 ? -s0 : 0; }
+    }
+    const ganado = adlGanado(periodo, nombre, grupo), adel = suma(periodo);
+    return { ganado, adel, n: mios.filter((a) => a.periodo === periodo).length, deuda: Math.round(deuda), neto: Math.round(ganado - adel - deuda) };
+  }
+  // Total de adelantos entregados en un cierre (para el cuadre de caja)
+  const adlTotal = (periodo) => adlLista().filter((a) => a.periodo === periodo).reduce((s0, a) => s0 + (a.valor || 0), 0);
+  // Texto corto para el reparto: «adelantos −X · a pagar Y»
+  const adlTxt = (periodo, nombre, grupo) => { const e = adlEstado(periodo, nombre, grupo); if (!e.adel && !e.deuda) return ''; return ' · adelantos −' + cop.format(e.adel + e.deuda) + ' → ' + (e.neto >= 0 ? 'a pagar ' + cop.format(e.neto) : 'queda debiendo ' + cop.format(-e.neto)); };
+  // Personas a las que se les puede dar un adelanto
+  function adlPersonas() {
+    const C = dash.data('config'), cf = C.status === 'ok' ? C.data : [];
+    const out = [{ nombre: 'Anthony Guiñan', grupo: 'socio', lb: 'Anthony Guiñan (socio)' }, { nombre: 'Alejandra Acosta', grupo: 'socio', lb: 'Alejandra Acosta (socia)' }];
+    cf.filter((r) => r.tipo === 'trabajador' && r.nombre).forEach((r) => { if (!out.find((o) => sinTilde(o.nombre) === sinTilde(r.nombre))) out.push({ nombre: r.nombre, grupo: 'trabajador', lb: r.nombre + ' (trabajadora)' }); });
+    const PA = dash.data('paises'), paises = PA.status === 'ok' ? [...new Set(PA.data.map((x) => x.pais))] : [];
+    paises.filter((p) => sinTilde(p) !== 'colombia').forEach((p) => { const n = nombreProv(p); out.push({ nombre: n || 'Proveedor de ' + p, grupo: 'proveedor:' + p, lb: 'Proveedor ' + p + (n ? ' · ' + n : '') }); });
+    return out;
+  }
+  function adlDisponible() {
+    const el = $('adl-disp'); if (!el) return;
+    const o = adlPersonas()[Number($('adl-quien').value)], per = $('adl-per').value;
+    if (!o || !per) { el.textContent = ''; return; }
+    const e = adlEstado(per, o.nombre, o.grupo), m = leerNum($('adl-monto').value) || 0;
+    const t = adlPeriodos().find((x) => x.periodo === per);
+    let txt = o.nombre + ' lleva ' + cop.format(e.ganado) + (t && !t.completo ? ' a la fecha' : '') + ' en ese cierre';
+    if (e.adel) txt += ', ya recibió ' + cop.format(e.adel) + ' en ' + e.n + (e.n === 1 ? ' adelanto' : ' adelantos');
+    if (e.deuda) txt += ', y debe ' + cop.format(e.deuda) + ' de un cierre anterior';
+    txt += '. Disponible: ' + cop.format(Math.max(0, e.neto)) + '.';
+    if (m && m > e.neto) txt += ' Este adelanto se pasa por ' + cop.format(m - Math.max(0, e.neto)) + ': esa parte se le descuenta en el cierre siguiente.';
+    el.textContent = txt; el.style.color = m && m > e.neto ? 'var(--ag-bad)' : '';
+  }
+  function dibujarAdelantos(tots, etq, periodoSel) {
+    const card = $('adelantos-card'); if (!card) return;
+    const quin = tots.filter((t) => t.tipo === 'Quincena' || t.mensual);
+    if (!adlPer || !quin.find((t) => t.periodo === adlPer)) adlPer = periodoSel;
+    const sp = $('adl-periodo'), sp2 = $('adl-per'), opts = [...quin].reverse(), firma = opts.map((o) => o.periodo + o.completo).join();
+    if (sp.dataset.v !== firma) { const v2 = sp2.value; sp.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sp2.replaceChildren(...opts.map((t) => new Option(etq(t), t.periodo))); sp.dataset.v = firma; if (v2) sp2.value = v2; }
+    sp.value = adlPer;
+    if (!$('adl-fecha').value) $('adl-fecha').value = HOY;
+    if (!sp2.value || !opts.find((o) => o.periodo === sp2.value)) sp2.value = periodoCierreDe($('adl-fecha').value || HOY);
+    const per = adlPersonas(), sq = $('adl-quien'), fq = per.map((o) => o.lb).join('|');
+    if (sq.dataset.v !== fq) { const v = sq.value; sq.replaceChildren(...per.map((o, i) => new Option(o.lb, String(i)))); sq.dataset.v = fq; if (v) sq.value = v; }
+    // Saldos de cada persona con adelantos en el cierre elegido (o deuda que viene de antes)
+    const box = $('adl-saldos'); box.replaceChildren();
+    per.forEach((o) => {
+      const e = adlEstado(adlPer, o.nombre, o.grupo); if (!e.adel && !e.deuda) return;
+      const t = quin.find((x) => x.periodo === adlPer);
+      const c = document.createElement('div'); c.className = 'av-c';
+      const h = document.createElement('h4'); h.textContent = o.nombre; const sm = document.createElement('small'); sm.textContent = o.lb.replace(o.nombre, '').replace(/[()]/g, '').trim() || o.grupo; h.appendChild(sm); c.appendChild(h);
+      const ln = (lb, v, sub) => { const l = document.createElement('div'); l.className = 'av-l'; const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (sub) { const em = document.createElement('em'); em.textContent = sub; b.appendChild(em); } l.append(a, b); c.appendChild(l); };
+      ln('Le toca en el cierre', cop.format(e.ganado), t && !t.completo ? 'a la fecha: el cierre sigue abierto' : '');
+      if (e.deuda) ln('− Debe de un cierre anterior', cop.format(e.deuda));
+      ln('− Adelantos (' + e.n + ')', cop.format(e.adel));
+      const tt = document.createElement('div'); tt.className = 'av-tot' + (e.neto < 0 ? ' neg' : '');
+      const a1 = document.createElement('span'); a1.textContent = e.neto >= 0 ? (t && t.completo ? 'Se le paga al cierre' : 'Le quedaría por recibir') : 'Pasa al cierre siguiente';
+      const b1 = document.createElement('b'); b1.textContent = cop.format(Math.abs(e.neto)); tt.append(a1, b1); c.appendChild(tt);
+      box.appendChild(c);
+    });
+    if (!box.children.length) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'Nadie tiene adelantos en este cierre.'; box.appendChild(e); }
+    // Tabla de los adelantos del cierre
+    const filas = adlLista().filter((a) => a.periodo === adlPer).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    $('adl-vacio').hidden = filas.length > 0;
+    tabla($('t-adelantos'), [['fecha', 'Fecha'], ['nombre', 'Para'], ['valor', 'Monto', 'num'], ['cuenta', 'Salió de'], ['nota', 'Nota'], ['registrado', 'Registró'], ['borrar', '']], filas, {
+      key: 'id',
+      celda: (td, c, f) => {
+        if (c === 'fecha') { td.textContent = f.fecha ? fCorta(f.fecha) + ' ' + f.fecha.slice(0, 4) : '—'; return true; }
+        if (c === 'nombre') { td.textContent = f.nombre + (/^proveedor/i.test(f.rol) ? ' · ' + f.rol.split(':')[1] : ''); return true; }
+        if (c === 'valor') { td.textContent = cop.format(f.valor || 0); return true; }
+        if (c !== 'borrar') return false;
+        const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
+        bt.addEventListener('click', async () => {
+          if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
+          bt.disabled = true;
+          try { await escribir('batch_clear_values', { ranges: ['Config!S' + f.fila + ':AA' + f.fila] }); avisar('adl-msg', 'Adelanto eliminado.', true); dash.refresh('config'); }
+          catch (e) { avisar('adl-msg', 'No se pudo eliminar: ' + textoError(e), false); bt.disabled = false; }
+        });
+        td.appendChild(bt); return true;
+      },
+    });
+    adlDisponible();
+  }
+  $('adl-periodo') && $('adl-periodo').addEventListener('change', (e) => { adlPer = e.target.value; dibujarContabilidad(); });
+  $('adl-fecha') && $('adl-fecha').addEventListener('change', () => { if ($('adl-fecha').value) $('adl-per').value = periodoCierreDe($('adl-fecha').value); adlDisponible(); });
+  ['adl-quien', 'adl-per'].forEach((id) => $(id) && $(id).addEventListener('change', adlDisponible));
+  $('adl-monto') && $('adl-monto').addEventListener('input', adlDisponible);
+  $('adl-monto') && $('adl-monto').addEventListener('blur', () => { const n = leerNum($('adl-monto').value); if (n) $('adl-monto').value = new Intl.NumberFormat('es-CO').format(Math.round(n)); });
+  $('adl-guardar') && $('adl-guardar').addEventListener('click', async () => {
+    const o = adlPersonas()[Number($('adl-quien').value)], fecha = $('adl-fecha').value, monto = Math.round(leerNum($('adl-monto').value) || 0), cuenta = $('adl-cuenta').value, periodo = $('adl-per').value;
+    if (!o || !fecha || !monto || !periodo) { avisar('adl-msg', 'Falta la persona, la fecha, el monto o el cierre.', false); return; }
+    const e = adlEstado(periodo, o.nombre, o.grupo), b = $('adl-guardar');
+    if (monto > e.neto && b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = 'Se pasa de lo que lleva: toca otra vez para registrar'; setTimeout(() => { b.dataset.seguro = ''; b.textContent = 'Registrar adelanto'; }, 6000); return; }
+    b.dataset.seguro = ''; b.textContent = 'Registrar adelanto';
+    const usadas = new Set(adlLista().map((a) => a.fila)); let fila = 2; while (usadas.has(fila)) fila++;
+    const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
+    const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
+    const id = 'ADL-' + Date.now().toString(36).toUpperCase();
+    b.disabled = true; avisar('adl-msg', 'Guardando…', true);
+    try {
+      await escribir('update_values', { range: 'Config!S1:AA1', values: [['Adelanto · id', 'Fecha', 'Para', 'Grupo', 'Monto (COP)', 'Sale de', 'Cierre', 'Nota', 'Registrado']] });
+      await escribir('update_values', { range: 'Config!S' + fila + ':AA' + fila, values: [[id, "'" + fecha, o.nombre, o.grupo, monto, cuenta, periodo, $('adl-nota').value.trim(), ahora]] });
+      avisar('adl-msg', 'Adelanto registrado: ' + cop.format(monto) + ' para ' + o.nombre + '. Se le descuenta en el cierre.', true);
+      $('adl-monto').value = ''; $('adl-nota').value = ''; adlPer = periodo; dash.refresh('config');
+    } catch (err) { avisar('adl-msg', 'No se pudo guardar: ' + textoError(err), false); }
+    b.disabled = false;
+  });
+
   let baseEditando = false, baseBorrador = null;
   function dibujarContabilidad() {
     const L = dash.data('liquidacion');
@@ -2675,7 +2820,13 @@
     };
     filaRep(paisCierre ? 'Proveedor de cuentas de ' + paisCierre : 'Proveedores de cuentas', t.pct_prov + '% utilidad ' + (paisCierre ? 'del país' : 'por país'), t.proveedores, '#60A5FA', fuente, 'proveedores', t.clave);
     const pagos = paisCierre ? [] : L.data.filter((r) => r.nivel === 'trabajador' && r.periodo === periodoSel);
-    const dp = (cel, nombre, rol, valor) => { if (!paisCierre && valor > 0) botonDesprendible(cel, { nombre, rol, valor, periodo: t.periodo, desde: t.desde, hasta: t.hasta }); };
+    const dp = (cel, nombre, rol, valor) => {
+      if (paisCierre || !(valor > 0)) return;
+      // Con adelantos: el desprendible muestra lo que ya recibió y lo que se le paga al cierre
+      const e = adlEstado(t.periodo, nombre, rol);
+      if (e.adel || e.deuda) { const sm = cel.querySelector('small'); if (sm) sm.textContent += adlTxt(t.periodo, nombre, rol); }
+      botonDesprendible(cel, { nombre, rol, valor: e.adel || e.deuda ? Math.max(0, e.neto) : valor, bruto: valor, adelanto: e.adel + e.deuda, periodo: t.periodo, desde: t.desde, hasta: t.hasta });
+    };
     if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, (w.pct === null || w.pct === undefined ? '' : num.format(w.pct) + '% de la utilidad') + (w.fuera ? ' · no trabajó este periodo' : (w.desde ? ' desde el ' + fLarga(w.desde) : '') + (w.hasta ? ' hasta el ' + fLarga(w.hasta) : '') + (w.desde || w.hasta ? ' (' + cop.format(w.base || 0) + ')' : '')), w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago));
     else filaRep('Nómina trabajadores', num.format(t.pct_trab) + '% de la utilidad', t.nomina, '#C084FC', fuente, 'nomina', t.clave);
     filaRep('Empresa (ahorro e inversión)', t.pct_emp + '% utilidad', t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
@@ -2797,11 +2948,14 @@
         lineaTxt('− Descuadre (' + cn.desc.n + ')', local ? fLocal(cn.desc.local, r.moneda) : cop.format(cn.desc.cop), cn.falta ? 'supera la comisión por ' + (local ? fLocal(cn.falta, r.moneda) : cop.format(cn.falta)) : 'se descuenta de su comisión');
         d.lastChild.querySelector('.rc-v b').className = 'ag-neg';
       }
+      const adP = adlProv(r);
+      if (adP.cop) { lineaTxt('− Adelanto ya entregado', local ? fLocal(adP.local, r.moneda) : cop.format(adP.cop), local ? cop.format(adP.cop) : ''); d.lastChild.querySelector('.rc-v b').className = 'ag-neg'; }
+      const pagL = Math.round((cn.local - adP.local) * 100) / 100, pagC = Math.round(cn.cop - adP.cop);
       const tot = document.createElement('div'); tot.className = 'rc-tot';
-      const tl = document.createElement('span'); tl.textContent = 'A pagar al proveedor' + (cn.desc.n ? ' (ya con el descuadre)' : '');
-      const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(cn.local, r.moneda) : cop.format(cn.cop);
+      const tl = document.createElement('span'); tl.textContent = (pagC < 0 ? 'Queda debiendo (se descuenta en el cierre siguiente)' : 'A pagar al proveedor') + (cn.desc.n || adP.cop ? ' (ya con ' + [cn.desc.n ? 'el descuadre' : '', adP.cop ? 'el adelanto' : ''].filter(Boolean).join(' y ') + ')' : '');
+      const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(Math.abs(pagL), r.moneda) : cop.format(Math.abs(pagC));
       tot.append(tl, tv);
-      if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(cn.cop); tot.appendChild(te); }
+      if (local) { const te = document.createElement('em'); te.textContent = 'Equivale a ' + cop.format(Math.abs(pagC)); tot.appendChild(te); }
       d.appendChild(tot);
       botonesComprobante(d, r);
       rc.appendChild(d);
@@ -3036,6 +3190,7 @@
 
     // ---------- Avances de proveedores ----------
     dibujarAvances(tots, filasLP, etq);
+    dibujarAdelantos(tots, etq, periodoSel);
     dibujarMeta(tots);
   }
 
