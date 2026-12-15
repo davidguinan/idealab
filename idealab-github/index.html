@@ -418,6 +418,26 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
         <div class="ag-scroll"><table class="ag-table" id="t-gastos" data-source="gastos" data-row-key="fila"></table></div>
         <p class="ag-empty" id="gastos-vacio" hidden>No hay pagos en este periodo.</p>
       </div>
+      <div class="ag-card solo-juntos" style="margin-top:14px" id="cuadre-card">
+        <h2>Cuadre de caja · ¿dónde está la plata?</h2>
+        <p class="ag-note" id="cq-nota">Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se compara con lo que sale en el reparto del cierre elegido (utilidad + base).</p>
+        <div class="cq-grid">
+          <div class="cq-col">
+            <h3 class="av-h3">Lo que tengo en mis cuentas</h3>
+            <div class="cq-lista" id="cq-bancos"></div>
+            <h3 class="av-h3">En las cuentas de los proveedores</h3>
+            <p class="ag-note" style="margin-top:-4px">En la moneda del país; se pasa a pesos con la tasa del cierre (puedes cambiarla).</p>
+            <div class="cq-lista" id="cq-prov"></div>
+          </div>
+          <div class="cq-col">
+            <h3 class="av-h3">Lo que debería tener (reparto)</h3>
+            <div class="ag-split" id="cq-esperado"></div>
+          </div>
+        </div>
+        <div class="cq-res" id="cq-res"></div>
+        <div class="cq-acc"><button type="button" class="ag-btn pri" id="cq-guardar">Guardar saldos</button><button type="button" class="ag-btn" id="cq-limpiar">Poner todo en cero</button><span class="cq-act" id="cq-act"></span></div>
+        <p class="ag-msg" id="cq-msg"></p>
+      </div>
       <div class="ag-card solo-juntos" style="margin-top:14px">
         <h2>Bitácora de cierres</h2>
         <p class="ag-note" id="hist-nota">Cómo va el mes frente al anterior, quincena por quincena, y los cierres que ya revisaron y guardaron.</p>

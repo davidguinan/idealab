@@ -237,8 +237,10 @@
       // Base del reparto: valor fijo en pesos que se guarda aparte, en Config!H2 (H1 es su título)
       // Nombre de la persona proveedora de cada país: Config!J (país) y K (nombre); J1:K1 son los títulos
       v.slice(1).forEach((r, i) => { const pa = String(r[9] || '').trim(), no = String(r[10] || '').trim(); if (pa && no) filas.push({ tipo: 'proveedor', parametro: 'prov:' + pa, nombre: no, valor: null, rol: pa, correo: '', nota: 'Config!J' + (i + 2), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '' }); });
+      // Cuadre de caja: saldo de cada cuenta (bancos y proveedores). Config!M = cuenta, N = monto, O = moneda, P = tasa, Q = actualizado
+      v.slice(1).forEach((r, i) => { const cu = String(r[12] || '').trim(); if (cu) filas.push({ tipo: 'cuadre', parametro: 'cuadre:' + cu, nombre: cu, valor: leerValor(r[13]), rol: String(r[14] || '').trim() || 'COP', correo: '', nota: String(r[16] || ''), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '', tasa: leerValor(r[15]) }); });
       filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
-      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde', 'hasta'], rows: filas };
+      return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde', 'hasta', 'tasa'], rows: filas };
     },
   });
   dash.loader('historial', {

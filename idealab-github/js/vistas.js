@@ -2383,6 +2383,128 @@
   });
   $('bit-met').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { bitMet = b.dataset.m; dibujar(); } });
 
+  // ---- Cuadre de caja: dónde está la plata hoy (bancos + cuentas de los proveedores) frente a lo que sale en el reparto ----
+  // Se guarda en Config!M:Q (cuenta, monto, moneda, tasa, actualizado) para que los dos socios vean lo mismo.
+  const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
+  const cqBorr = {}; let cqFirma = '', cqCtx = null;
+  const cqNum = (x) => { let s = String(x === null || x === undefined ? '' : x).trim().replace(/[^\d.,-]/g, ''); if (!s) return 0; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, ''); const n = Number(s); return Number.isFinite(n) ? n : 0; };
+  const cqMiles = (n) => (n ? num.format(n) : '');
+  function cqGuardados() { const C = dash.data('config'); const m = {}; if (C.status === 'ok') C.data.filter((r) => r.tipo === 'cuadre').forEach((r) => { m[r.nombre] = r; }); return m; }
+  function cqCuentas() {
+    if (!cqCtx) return [];
+    const G = cqGuardados();
+    const bancos = CQ_BANCOS.map((b) => ({ clave: b, nombre: b, sub: '', grupo: 'banco', moneda: (G[b] && G[b].rol) || 'COP', tasaDef: 0 }));
+    const C = dash.data('config'), provs = C.status === 'ok' ? C.data.filter((r) => r.tipo === 'proveedor') : [];
+    const PA = dash.data('paises'), mon = {}; if (PA.status === 'ok') PA.data.forEach((x) => { if (x.moneda) mon[x.pais] = x.moneda; });
+    const prov = cqCtx.paises.filter((p) => (mon[p] || 'COP') !== 'COP').map((p) => {
+      const pr = provs.find((r) => String(r.rol).localeCompare(p, 'es', { sensitivity: 'base' }) === 0);
+      const lp = cqCtx.filasLP.find((r) => r.periodo === cqCtx.t.periodo && r.pais === p);
+      return { clave: 'Proveedor ' + p, nombre: p + (pr ? ' · ' + pr.nombre : ''), sub: '', grupo: 'prov', moneda: mon[p], tasaDef: lp && lp.tasa ? lp.tasa : 0 };
+    });
+    return [...bancos, ...prov];
+  }
+  function cqValor(c) {
+    const G = cqGuardados()[c.clave] || {}, b = cqBorr[c.clave] || {};
+    const moneda = b.moneda || (c.grupo === 'prov' ? c.moneda : G.rol || 'COP');
+    const monto = b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
+    const tasa = moneda === 'COP' ? 1 : (b.tasa !== undefined ? cqNum(b.tasa) : G.tasa || c.tasaDef || 0);
+    return { moneda, monto, tasa, cop: Math.round(monto * tasa) };
+  }
+  function cqFila(c, cont) {
+    const row = document.createElement('div'); row.className = 'cq-fila';
+    const a = document.createElement('div'); a.textContent = c.nombre; const sm = document.createElement('small'); a.appendChild(sm);
+    const ins = document.createElement('div'); ins.className = 'cq-ins';
+    const vv = cqValor(c);
+    const inp = document.createElement('input'); inp.className = 'ag-in'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = '0';
+    inp.value = cqBorr[c.clave] && cqBorr[c.clave].monto !== undefined ? cqBorr[c.clave].monto : cqMiles(vv.monto);
+    inp.setAttribute('aria-label', 'Saldo en ' + c.nombre);
+    const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa'; tas.title = 'COP por 1 ' + vv.moneda;
+    tas.value = cqBorr[c.clave] && cqBorr[c.clave].tasa !== undefined ? cqBorr[c.clave].tasa : vv.tasa && vv.moneda !== 'COP' ? String(vv.tasa).replace('.', ',') : '';
+    const cop = document.createElement('div'); cop.className = 'cq-cop';
+    const pintar = () => { const v = cqValor(c); tas.hidden = v.moneda === 'COP'; sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · tasa ' + (v.tasa ? num.format(v.tasa) : 'sin tasa'); cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop0(v.cop); cop.hidden = v.moneda === 'COP'; cqTotales(); };
+    const cop0 = (n) => cop_.format(n);
+    const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); };
+    inp.addEventListener('input', () => set('monto', inp.value));
+    inp.addEventListener('blur', () => { if (inp.value.trim()) { const n = cqNum(inp.value); inp.value = cqMiles(n); set('monto', inp.value); } });
+    tas.addEventListener('input', () => set('tasa', tas.value));
+    if (c.grupo === 'banco' && c.clave === 'Global 66') {
+      const mo = document.createElement('select'); mo.className = 'ag-sel'; mo.append(new Option('COP', 'COP'), new Option('USD', 'USD')); mo.value = vv.moneda === 'USD' ? 'USD' : 'COP';
+      mo.addEventListener('change', () => set('moneda', mo.value)); ins.append(mo);
+    }
+    ins.append(inp, tas);
+    row.append(a, ins, cop); cont.appendChild(row); pintar();
+  }
+  const cop_ = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+  function cqTotales() {
+    if (!cqCtx) return;
+    const cs = cqCuentas(); let bancos = 0, prov = 0, sinTasa = [];
+    cs.forEach((c) => { const v = cqValor(c); if (v.monto && !v.tasa) sinTasa.push(c.nombre); if (c.grupo === 'banco') bancos += v.cop; else prov += v.cop; });
+    const tengo = bancos + prov, debo = cqCtx.esperado, dif = tengo - debo;
+    const res = $('cq-res'); res.replaceChildren();
+    const kpi = (t, v, sub, cls) => { const d = document.createElement('div'); d.className = 'cq-kpi ' + (cls || ''); const s = document.createElement('span'); s.textContent = t; const b = document.createElement('b'); b.textContent = v; d.append(s, b); if (sub) { const m = document.createElement('small'); m.textContent = sub; d.appendChild(m); } res.appendChild(d); };
+    kpi('En mis cuentas', cop_.format(bancos), CQ_BANCOS.join(' · '));
+    kpi('En cuentas de proveedores', cop_.format(prov), 'Pasado a pesos');
+    kpi('Total que tengo', cop_.format(tengo));
+    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base));
+    const cuadra = Math.abs(dif) < 1000;
+    kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
+    if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
+  }
+  function dibujarCuadre(t, filasLP, paises, pagos) {
+    const card = $('cuadre-card'); if (!card) return;
+    if (!t) { cqCtx = null; return; }
+    const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
+    const base = fb && fb.valor ? fb.valor : 0;
+    cqCtx = { t, filasLP, paises, base, esperado: Math.round((t.utilidad_total || 0) + base) };
+    const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
+    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
+    // Lo que debería tener: cada línea del reparto + la base
+    const esp = $('cq-esperado'); esp.replaceChildren();
+    const lin = (n, v, sub) => { const r = document.createElement('div'); r.className = 'row'; const a = document.createElement('div'); a.textContent = n; if (sub) { const s = document.createElement('small'); s.textContent = sub; a.appendChild(s); } const b = document.createElement('div'); b.className = 'v' + (v < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(v || 0); r.append(a, b); esp.appendChild(r); };
+    lin('Proveedores de cuentas', t.proveedores, 'Su comisión sale de lo que tienen guardado');
+    if (pagos.length) pagos.forEach((w) => lin(w.nombre, w.pago, 'Trabajador')); else lin('Nómina trabajadores', t.nomina);
+    lin('Empresa (ahorro e inversión)', t.empresa);
+    if (t.diezmo) lin('Diezmo', t.diezmo);
+    lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
+    lin('Base', base, 'Valor fijo del reparto');
+    const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
+    // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado (así no se pierde lo que estás escribiendo)
+    const cs = cqCuentas(), G = cqGuardados();
+    const firma = cs.map((c) => c.clave + ':' + c.tasaDef).join('|') + '#' + JSON.stringify(G);
+    if (firma !== cqFirma) {
+      cqFirma = firma;
+      const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
+      cs.forEach((c) => cqFila(c, c.grupo === 'banco' ? bq : pq));
+      if (!cs.some((c) => c.grupo === 'prov')) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'No hay países con moneda distinta al peso.'; pq.appendChild(e); }
+      const act = Object.values(G).map((r) => r.nota).filter(Boolean).sort().pop();
+      $('cq-act').textContent = act ? 'Última vez guardado: ' + act : 'Todavía no se han guardado saldos.';
+    }
+    cqTotales();
+  }
+  $('cq-guardar') && $('cq-guardar').addEventListener('click', async () => {
+    const b = $('cq-guardar'); if (!cqCtx) return;
+    const cs = cqCuentas();
+    const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
+    const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
+    const txt = (n) => "'" + String(Math.round(n * 10000) / 10000).replace('.', ',');
+    const filas = cs.map((c) => { const v = cqValor(c); return [c.clave, txt(v.monto), v.moneda, v.moneda === 'COP' ? txt(1) : txt(v.tasa || 0), ahora]; });
+    // Deja vacías las filas viejas que sobren (por si se quitó un país)
+    const G = cqGuardados(), maxF = Math.max(1 + filas.length, ...Object.values(G).map((r) => r.fila));
+    while (filas.length < maxF - 1) filas.push(['', '', '', '', '']);
+    b.disabled = true; avisar('cq-msg', 'Guardando…', true);
+    try {
+      await escribir('update_values', { range: 'Config!M1:Q' + (filas.length + 1), values: [['Cuadre · cuenta', 'Saldo', 'Moneda', 'Tasa (COP por 1)', 'Actualizado'], ...filas] });
+      Object.keys(cqBorr).forEach((k) => delete cqBorr[k]); cqFirma = '';
+      avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); dash.refresh('config');
+    } catch (e) { avisar('cq-msg', textoError(e), false); }
+    b.disabled = false;
+  });
+  $('cq-limpiar') && $('cq-limpiar').addEventListener('click', () => {
+    cqCuentas().forEach((c) => { cqBorr[c.clave] = { ...(cqBorr[c.clave] || {}), monto: '' }; });
+    cqFirma = ''; if (cqCtx) dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []);
+    avisar('cq-msg', 'Casillas en cero. Toca «Guardar saldos» para dejarlo así.', true);
+  });
+
   let baseEditando = false, baseBorrador = null;
   function dibujarContabilidad() {
     const L = dash.data('liquidacion');
@@ -2484,6 +2606,8 @@
       };
       pintar();
     }
+    // Cuadre de caja: solo en «Global» y con el cierre global (no el de un país)
+    { const pagosG = L.data.filter((r) => r.nivel === 'trabajador' && r.periodo === periodoSel); dibujarCuadre(enProd ? null : tg, filasLP, ORD, pagosG); if (cqCtx) cqCtx.pagos = pagosG; }
 
     const filasP = filasLP.filter((r) => r.periodo === periodoSel && (!paisCierre || r.pais === paisCierre));
     tabla($('t-liq-paises'), [['pais', 'País'], ['ventas_n', 'Ventas', 'num'], ['ventas', 'Facturación COP', 'num'], ['pauta_iva', 'Pauta IVA COP', 'num'], ['gastos', 'Gastos COP', 'num'], ['utilidad', 'Utilidad COP', 'num'], ['comision', 'Comisión COP', 'num'], ['moneda', 'Moneda'], ['ventas_local', 'Facturación local', 'num'], ['pauta_local', 'Pauta local', 'num'], ['utilidad_local', 'Utilidad local', 'num'], ['comision_local', 'Comisión local', 'num']], filasP, {
