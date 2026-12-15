@@ -2423,7 +2423,7 @@
     const prov = cqCtx.paises.filter((p) => (mon[p] || 'COP') !== 'COP').map((p) => {
       const pr = provs.find((r) => String(r.rol).localeCompare(p, 'es', { sensitivity: 'base' }) === 0);
       const lp = cqCtx.filasLP.find((r) => r.periodo === cqCtx.t.periodo && r.pais === p);
-      return { clave: 'Proveedor ' + p, nombre: p + (pr ? ' · ' + pr.nombre : ''), sub: '', grupo: 'prov', moneda: mon[p], tasaDef: lp && lp.tasa ? lp.tasa : 0, auto: quedaEnCuenta(cqCtx.t.periodo, p, cqCtx.filasLP) };
+      return { clave: 'Proveedor ' + p, nombre: p, sub: pr ? pr.nombre : '', grupo: 'prov', moneda: mon[p], tasaDef: lp && lp.tasa ? lp.tasa : 0, auto: quedaEnCuenta(cqCtx.t.periodo, p, cqCtx.filasLP) };
     });
     return [...bancos, ...prov];
   }
@@ -2457,7 +2457,7 @@
       const v = cqValor(c);
       if (c.grupo === 'prov') {
         // Igual de limpio que las cuentas en pesos: nombre, moneda y en una línea saldo · tasa · pesos
-        sm.textContent = CQ_MON_NOM[v.moneda] ? CQ_MON_NOM[v.moneda] + ' (' + v.moneda + ')' : v.moneda;
+        sm.textContent = (c.sub ? c.sub + ' · ' : '') + v.moneda; a.title = (c.sub ? c.nombre + ' · ' + c.sub + ' · ' : '') + (CQ_MON_NOM[v.moneda] || v.moneda);
         if (document.activeElement !== tas && v.fuente === 'cierre') tas.value = cqTasaTxt(v.tasa);
         tas.classList.toggle('cq-falta', v.fuente === 'nada');
         tas.title = v.fuente === 'anual' ? 'Tasa ' + cqAnio() + ' (fija todo el año)' : v.fuente === 'cierre' ? 'Sin tasa ' + cqAnio() + ': usa la del día (' + cqTasaTxt(v.tasa) + ') y cambia cada día. Escríbela para dejarla fija.' : 'Falta la tasa ' + cqAnio();
