@@ -2389,7 +2389,7 @@
   // La tasa de cambio la pones tú una vez al año por moneda (filas «Tasa AAAA MON» en el mismo bloque).
   const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
   const CQ_LS = 'idealab_cuadre_borrador';
-  const cqBorr = {}; let cqFirma = '', cqCtx = null, cqPend = false, cqTimer = null, cqGuardando = false, cqOtraVez = false;
+  const cqBorr = {}; let cqProvAbierto = false, cqFirma = '', cqCtx = null, cqPend = false, cqTimer = null, cqGuardando = false, cqOtraVez = false;
   let cqPintores = [];
   try { const d = JSON.parse(localStorage.getItem(CQ_LS) || 'null'); if (d && d.b) Object.assign(cqBorr, d.b); } catch (e) { /* sin respaldo */ }
   const cqNum = (x) => { let s = String(x === null || x === undefined ? '' : x).trim().replace(/[^\d.,-]/g, ''); if (!s) return 0; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, ''); const n = Number(s); return Number.isFinite(n) ? n : 0; };
@@ -2480,22 +2480,55 @@
     if (!t) { cqCtx = null; return; }
     const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
     const base = fb && fb.valor ? fb.valor : 0;
-    // Descuadres cruzados con la comisión del proveedor: esa plata ya no está, así que baja lo que debería tener
-    const cruces = paises.map((p) => { const r = filasLP.find((x) => x.periodo === t.periodo && x.pais === p); if (!r) return null; const cn = comisionNeta(r); const abs = Math.max(0, Math.round((r.comision || 0) - (cn.cop || 0))); return cn.desc.n && abs ? { pais: p, cop: abs } : null; }).filter(Boolean);
-    const cruzado = cruces.reduce((x, c) => x + c.cop, 0);
-    cqCtx = { t, filasLP, paises, base, cruces, cruzado, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado) };
+    // Comisión de cada proveedor ya con su descuadre restado (puede quedar negativa si se quedó con más que su comisión):
+    // eso es lo que de verdad le queda guardado, así que el total de proveedores ya sale neto
+    const provPais = paises.map((p) => {
+      const r = filasLP.find((x) => x.periodo === t.periodo && x.pais === p); if (!r) return null;
+      const d = descuadreDe(r.periodo, r.pais), loc = r.moneda && r.moneda !== 'COP';
+      const bruta = Math.round(r.comision || 0);
+      const desc = d.n ? (loc ? (r.tasa ? Math.round(d.local * r.tasa) : d.cop) : d.cop) : 0;
+      const netaLoc = loc ? Math.round(((r.comision_local || 0) - (d.n ? d.local : 0)) * 100) / 100 : null;
+      const neta = loc && r.tasa ? Math.round(netaLoc * r.tasa) : bruta - desc;
+      if (!bruta && !desc) return null;
+      return { pais: p, nombre: nombreProv(p), moneda: loc ? r.moneda : 'COP', bruta, desc, neta, netaLoc, brutaLoc: loc ? r.comision_local || 0 : null, descLoc: loc ? d.local : null };
+    }).filter(Boolean);
+    const cruzado = provPais.reduce((x, c) => x + (c.bruta - c.neta), 0);
+    const provNeto = Math.round((t.proveedores || 0) - cruzado);
+    cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
     $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se guarda solo y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
     const esp = $('cq-esperado'); esp.replaceChildren();
     const lin = (n, v, sub) => { const r = document.createElement('div'); r.className = 'row'; const a = document.createElement('div'); a.textContent = n; if (sub) { const s = document.createElement('small'); s.textContent = sub; a.appendChild(s); } const b = document.createElement('div'); b.className = 'v' + (v < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(v || 0); r.append(a, b); esp.appendChild(r); };
-    lin('Proveedores de cuentas', t.proveedores, 'Su comisión sale de lo que tienen guardado');
+    // Proveedores de cuentas: se toca y muestra cuánto es de cada país (ya con el descuadre)
+    {
+      const r = document.createElement('div'); r.className = 'row cq-prov-tot'; r.tabIndex = 0; r.setAttribute('role', 'button');
+      const a = document.createElement('div'); a.textContent = (cqProvAbierto ? '▾ ' : '▸ ') + 'Proveedores de cuentas';
+      const s = document.createElement('small'); s.textContent = 'Su comisión, ya con descuadres · toca para ver cada país'; a.appendChild(s);
+      const b = document.createElement('div'); b.className = 'v' + (cqCtx.provNeto < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(cqCtx.provNeto);
+      r.append(a, b); r.setAttribute('aria-expanded', String(cqProvAbierto));
+      const det = document.createElement('div'); det.className = 'cq-prov-det'; det.hidden = !cqProvAbierto;
+      const fmtL = (m, v) => m + ' ' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(v);
+      if (!cqCtx.provPais.length) { const e = document.createElement('small'); e.textContent = 'Ningún proveedor tiene comisión en este periodo.'; det.appendChild(e); }
+      cqCtx.provPais.forEach((c) => {
+        const f = document.createElement('div'); f.className = 'cq-prov-pais';
+        const n = document.createElement('div'); n.textContent = c.pais + (c.nombre ? ' · ' + c.nombre : '');
+        const sm = document.createElement('small');
+        if (c.desc) sm.textContent = c.moneda !== 'COP' ? 'Comisión ' + fmtL(c.moneda, c.brutaLoc) + ' − descuadre ' + fmtL(c.moneda, c.descLoc) + ' = ' + fmtL(c.moneda, c.netaLoc) : 'Comisión ' + cop_.format(c.bruta) + ' − descuadre ' + cop_.format(c.desc);
+        else sm.textContent = c.moneda !== 'COP' ? 'Comisión ' + fmtL(c.moneda, c.brutaLoc) : 'Comisión 10 %';
+        n.appendChild(sm);
+        const v = document.createElement('div'); v.className = 'v' + (c.neta < 0 ? ' ag-neg' : ''); v.textContent = cop_.format(c.neta);
+        f.append(n, v); det.appendChild(f);
+      });
+      const tg = () => { cqProvAbierto = !cqProvAbierto; det.hidden = !cqProvAbierto; r.setAttribute('aria-expanded', String(cqProvAbierto)); a.firstChild.textContent = (cqProvAbierto ? '▾ ' : '▸ ') + 'Proveedores de cuentas'; };
+      r.addEventListener('click', tg); r.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tg(); } });
+      esp.append(r, det);
+    }
     if (pagos.length) pagos.forEach((w) => lin(w.nombre, w.pago, 'Trabajador')); else lin('Nómina trabajadores', t.nomina);
     lin('Empresa (ahorro e inversión)', t.empresa);
     if (t.diezmo) lin('Diezmo', t.diezmo);
     lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
     lin('Base', base, 'Valor fijo del reparto');
-    cruces.forEach((c) => lin('− Descuadre cruzado · ' + c.pais, -c.cop, 'Plata que falta, descontada de la comisión del proveedor'));
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
     // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
