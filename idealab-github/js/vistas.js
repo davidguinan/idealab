@@ -2385,11 +2385,24 @@
 
   // ---- Cuadre de caja: dónde está la plata hoy (bancos + cuentas de los proveedores) frente a lo que sale en el reparto ----
   // Se guarda en Config!M:Q (cuenta, monto, moneda, tasa, actualizado) para que los dos socios vean lo mismo.
+  // Se guarda solo mientras escribes (y queda un respaldo en este navegador por si se va el internet).
+  // La tasa de cambio la pones tú una vez al año por moneda (filas «Tasa AAAA MON» en el mismo bloque).
   const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
-  const cqBorr = {}; let cqFirma = '', cqCtx = null;
+  const CQ_LS = 'idealab_cuadre_borrador';
+  const cqBorr = {}; let cqFirma = '', cqCtx = null, cqPend = false, cqTimer = null, cqGuardando = false, cqOtraVez = false;
+  let cqPintores = [];
+  try { const d = JSON.parse(localStorage.getItem(CQ_LS) || 'null'); if (d && d.b) Object.assign(cqBorr, d.b); } catch (e) { /* sin respaldo */ }
   const cqNum = (x) => { let s = String(x === null || x === undefined ? '' : x).trim().replace(/[^\d.,-]/g, ''); if (!s) return 0; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, ''); const n = Number(s); return Number.isFinite(n) ? n : 0; };
   const cqMiles = (n) => (n ? num.format(n) : '');
+  const cqTasaTxt = (n) => (n ? n.toLocaleString('es-CO', { maximumFractionDigits: 4 }) : '');
   function cqGuardados() { const C = dash.data('config'); const m = {}; if (C.status === 'ok') C.data.filter((r) => r.tipo === 'cuadre').forEach((r) => { m[r.nombre] = r; }); return m; }
+  const cqAnio = () => (cqCtx && cqCtx.t && cqCtx.t.periodo ? String(cqCtx.t.periodo).slice(0, 4) : String(HOY).slice(0, 4));
+  const cqClaveTasa = (mon) => 'Tasa ' + cqAnio() + ' ' + mon;
+  function cqTasaAnual(mon) {
+    const k = cqClaveTasa(mon), b = cqBorr[k];
+    if (b && b.tasa !== undefined) return cqNum(b.tasa);
+    const g = cqGuardados()[k]; return g && g.valor ? g.valor : 0;
+  }
   function cqCuentas() {
     if (!cqCtx) return [];
     const G = cqGuardados();
@@ -2403,12 +2416,15 @@
     });
     return [...bancos, ...prov];
   }
+  // Monedas que necesitan tasa: la de cada país con proveedor + USD (Global 66)
+  function cqMonedas() { const s = []; cqCuentas().forEach((c) => { if (c.grupo === 'prov' && c.moneda && !s.includes(c.moneda)) s.push(c.moneda); }); if (!s.includes('USD')) s.push('USD'); return s; }
   function cqValor(c) {
     const G = cqGuardados()[c.clave] || {}, b = cqBorr[c.clave] || {};
     const moneda = b.moneda || (c.grupo === 'prov' ? c.moneda : G.rol || 'COP');
     const monto = b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
-    const tasa = moneda === 'COP' ? 1 : (b.tasa !== undefined ? cqNum(b.tasa) : G.tasa || c.tasaDef || 0);
-    return { moneda, monto, tasa, cop: Math.round(monto * tasa) };
+    let tasa = 1, fuente = 'cop';
+    if (moneda !== 'COP') { const a = cqTasaAnual(moneda); if (a) { tasa = a; fuente = 'anual'; } else { tasa = G.tasa || c.tasaDef || 0; fuente = tasa ? 'cierre' : 'nada'; } }
+    return { moneda, monto, tasa, fuente, cop: Math.round(monto * tasa) };
   }
   function cqFila(c, cont) {
     const row = document.createElement('div'); row.className = 'cq-fila';
@@ -2418,21 +2434,36 @@
     const inp = document.createElement('input'); inp.className = 'ag-in'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = '0';
     inp.value = cqBorr[c.clave] && cqBorr[c.clave].monto !== undefined ? cqBorr[c.clave].monto : cqMiles(vv.monto);
     inp.setAttribute('aria-label', 'Saldo en ' + c.nombre);
-    const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa'; tas.title = 'COP por 1 ' + vv.moneda;
-    tas.value = cqBorr[c.clave] && cqBorr[c.clave].tasa !== undefined ? cqBorr[c.clave].tasa : vv.tasa && vv.moneda !== 'COP' ? String(vv.tasa).replace('.', ',') : '';
     const cop = document.createElement('div'); cop.className = 'cq-cop';
-    const pintar = () => { const v = cqValor(c); tas.hidden = v.moneda === 'COP'; sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · tasa ' + (v.tasa ? v.tasa.toLocaleString('es-CO', { maximumFractionDigits: 4 }) : 'sin tasa'); cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop0(v.cop); cop.hidden = v.moneda === 'COP'; cqTotales(); };
-    const cop0 = (n) => cop_.format(n);
-    const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); };
+    const pintar = () => {
+      const v = cqValor(c);
+      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'tasa ' + cqAnio() + ': ' + cqTasaTxt(v.tasa) : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'sin tasa');
+      cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop_.format(v.cop); cop.hidden = v.moneda === 'COP';
+    };
+    const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
     inp.addEventListener('input', () => set('monto', inp.value));
     inp.addEventListener('blur', () => { if (inp.value.trim()) { const n = cqNum(inp.value); inp.value = cqMiles(n); set('monto', inp.value); } });
-    tas.addEventListener('input', () => set('tasa', tas.value));
     if (c.grupo === 'banco' && c.clave === 'Global 66') {
       const mo = document.createElement('select'); mo.className = 'ag-sel'; mo.append(new Option('COP', 'COP'), new Option('USD', 'USD')); mo.value = vv.moneda === 'USD' ? 'USD' : 'COP';
       mo.addEventListener('change', () => set('moneda', mo.value)); ins.append(mo);
     }
-    ins.append(inp, tas);
-    row.append(a, ins, cop); cont.appendChild(row); pintar();
+    ins.append(inp);
+    row.append(a, ins, cop); cont.appendChild(row); cqPintores.push(pintar); pintar();
+  }
+  // Casillas de la tasa del año: COP por 1 unidad de cada moneda
+  function cqTasas(cont) {
+    cont.replaceChildren();
+    cqMonedas().forEach((mon) => {
+      const k = cqClaveTasa(mon);
+      const row = document.createElement('div'); row.className = 'cq-fila';
+      const a = document.createElement('div'); a.textContent = mon + (mon === 'USD' ? ' (Global 66)' : ''); const sm = document.createElement('small'); sm.textContent = 'Pesos por 1 ' + mon + ' · año ' + cqAnio(); a.appendChild(sm);
+      const ins = document.createElement('div'); ins.className = 'cq-ins';
+      const inp = document.createElement('input'); inp.className = 'ag-in cq-tasa'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'tasa';
+      inp.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(mon));
+      inp.setAttribute('aria-label', 'Tasa ' + cqAnio() + ' de ' + mon);
+      inp.addEventListener('input', () => { cqBorr[k] = { tasa: inp.value }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
+      ins.append(inp); row.append(a, ins); cont.appendChild(row);
+    });
   }
   const cop_ = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
   function cqTotales() {
@@ -2450,14 +2481,18 @@
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
     if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
   }
+  function cqTextoAct() {
+    const act = Object.values(cqGuardados()).map((r) => r.nota).filter(Boolean).sort().pop();
+    return act ? 'Guardado: ' + act : 'Todavía no se han guardado saldos.';
+  }
   function dibujarCuadre(t, filasLP, paises, pagos) {
     const card = $('cuadre-card'); if (!card) return;
     if (!t) { cqCtx = null; return; }
     const C0 = dash.data('config'), fb = C0.status === 'ok' ? C0.data.find((r) => r.tipo === 'base') : null;
     const base = fb && fb.valor ? fb.valor : 0;
-    cqCtx = { t, filasLP, paises, base, esperado: Math.round((t.utilidad_total || 0) + base) };
+    cqCtx = { t, filasLP, paises, base, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
-    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
+    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se guarda solo y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
     const esp = $('cq-esperado'); esp.replaceChildren();
     const lin = (n, v, sub) => { const r = document.createElement('div'); r.className = 'row'; const a = document.createElement('div'); a.textContent = n; if (sub) { const s = document.createElement('small'); s.textContent = sub; a.appendChild(s); } const b = document.createElement('div'); b.className = 'v' + (v < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(v || 0); r.append(a, b); esp.appendChild(r); };
@@ -2468,42 +2503,71 @@
     lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
     lin('Base', base, 'Valor fijo del reparto');
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
-    // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado (así no se pierde lo que estás escribiendo)
+    // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
-    const firma = cs.map((c) => c.clave + ':' + c.tasaDef).join('|') + '#' + JSON.stringify(G);
+    const firma = cqAnio() + '|' + cs.map((c) => c.clave + ':' + c.tasaDef).join('|') + '#' + JSON.stringify(G);
     if (firma !== cqFirma) {
-      cqFirma = firma;
-      const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
-      cs.forEach((c) => cqFila(c, c.grupo === 'banco' ? bq : pq));
-      if (!cs.some((c) => c.grupo === 'prov')) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'No hay países con moneda distinta al peso.'; pq.appendChild(e); }
-      const act = Object.values(G).map((r) => r.nota).filter(Boolean).sort().pop();
-      $('cq-act').textContent = act ? 'Última vez guardado: ' + act : 'Todavía no se han guardado saldos.';
+      if (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON' && cqFirma) { cqPend = true; }
+      else {
+        cqFirma = firma; cqPend = false; cqPintores = [];
+        const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
+        cs.forEach((c) => cqFila(c, c.grupo === 'banco' ? bq : pq));
+        if (!cs.some((c) => c.grupo === 'prov')) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'No hay países con moneda distinta al peso.'; pq.appendChild(e); }
+        $('cq-tasas-t').textContent = 'Tasa de cambio ' + cqAnio() + ' (la pones tú)';
+        cqTasas($('cq-tasas'));
+        if (!cqTimer && !cqGuardando) $('cq-act').textContent = Object.keys(cqBorr).length ? 'Hay cambios sin guardar: se guardan solos…' : cqTextoAct();
+      }
     }
     cqTotales();
+    if (Object.keys(cqBorr).length && !cqTimer && !cqGuardando) cqProgramar(1500);
   }
-  $('cq-guardar') && $('cq-guardar').addEventListener('click', async () => {
-    const b = $('cq-guardar'); if (!cqCtx) return;
-    const cs = cqCuentas();
+  // Cuando sales de las casillas, se arma lo que quedó pendiente (por ejemplo, lo que guardó tu socia)
+  $('cuadre-card') && $('cuadre-card').addEventListener('focusout', () => setTimeout(() => {
+    const card = $('cuadre-card'); if (cqPend && cqCtx && !card.contains(document.activeElement)) { cqFirma = ''; dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []); }
+  }, 50));
+  function cqRespaldo() { try { if (Object.keys(cqBorr).length) localStorage.setItem(CQ_LS, JSON.stringify({ b: cqBorr, t: Date.now() })); else localStorage.removeItem(CQ_LS); } catch (e) { /* sin almacenamiento */ } }
+  function cqProgramar(ms) { clearTimeout(cqTimer); cqTimer = setTimeout(() => { cqTimer = null; cqGuardar(true); }, ms); }
+  function cqCambio() { cqRespaldo(); $('cq-act').textContent = 'Cambios sin guardar: se guardan solos en un momento…'; cqProgramar(2000); }
+  async function cqGuardar(solo) {
+    if (!cqCtx) return;
+    if (cqGuardando) { cqOtraVez = true; return; }
+    clearTimeout(cqTimer); cqTimer = null;
+    const b = $('cq-guardar');
+    const cs = cqCuentas(), G = cqGuardados();
+    const foto = JSON.stringify(cqBorr);
     const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
     const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
     const txt = (n) => "'" + String(Math.round(n * 10000) / 10000).replace('.', ',');
     const filas = cs.map((c) => { const v = cqValor(c); return [c.clave, txt(v.monto), v.moneda, v.moneda === 'COP' ? txt(1) : txt(v.tasa || 0), ahora]; });
+    // Tasas del año (las de este año como estén ahora; las de otros años se dejan iguales)
+    const claves = new Set();
+    cqMonedas().forEach((mon) => { const k = cqClaveTasa(mon), ta = cqTasaAnual(mon); claves.add(k); if (ta || G[k]) filas.push([k, txt(ta), mon, txt(ta), cqBorr[k] ? ahora : (G[k] && G[k].nota) || ahora]); });
+    Object.values(G).filter((r) => /^Tasa \d{4} /.test(r.nombre) && !claves.has(r.nombre)).forEach((r) => filas.push([r.nombre, txt(r.valor || 0), r.rol, txt(r.tasa || r.valor || 0), r.nota || '']));
     // Deja vacías las filas viejas que sobren (por si se quitó un país)
-    const G = cqGuardados(), maxF = Math.max(1 + filas.length, ...Object.values(G).map((r) => r.fila));
+    const maxF = Math.max(1 + filas.length, ...Object.values(G).map((r) => r.fila));
     while (filas.length < maxF - 1) filas.push(['', '', '', '', '']);
-    b.disabled = true; avisar('cq-msg', 'Guardando…', true);
+    cqGuardando = true; b.disabled = true; $('cq-act').textContent = 'Guardando…'; if (!solo) avisar('cq-msg', 'Guardando…', true);
     try {
       await escribir('update_values', { range: 'Config!M1:Q' + (filas.length + 1), values: [['Cuadre · cuenta', 'Saldo', 'Moneda', 'Tasa (COP por 1)', 'Actualizado'], ...filas] });
-      Object.keys(cqBorr).forEach((k) => delete cqBorr[k]); cqFirma = '';
-      avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); dash.refresh('config');
-    } catch (e) { avisar('cq-msg', textoError(e), false); }
-    b.disabled = false;
-  });
+      // Solo se suelta lo que no cambió mientras se guardaba
+      const antes = JSON.parse(foto);
+      Object.keys(antes).forEach((k) => { if (JSON.stringify(cqBorr[k]) === JSON.stringify(antes[k])) delete cqBorr[k]; });
+      cqRespaldo();
+      $('cq-act').textContent = 'Guardado solo: ' + ahora;
+      if (!solo) avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); else $('cq-msg').textContent = '';
+      dash.refresh('config');
+    } catch (e) { avisar('cq-msg', 'No se pudo guardar (queda guardado en este navegador y se vuelve a intentar): ' + textoError(e), false); $('cq-act').textContent = 'Sin guardar en el servidor'; cqOtraVez = true; setTimeout(() => { if (cqOtraVez && !cqGuardando) { cqOtraVez = false; cqProgramar(1); } }, 20000); cqGuardando = false; b.disabled = false; return; }
+    cqGuardando = false; b.disabled = false;
+    if (cqOtraVez || Object.keys(cqBorr).length) { cqOtraVez = false; cqProgramar(800); }
+  }
+  $('cq-guardar') && $('cq-guardar').addEventListener('click', () => cqGuardar(false));
   $('cq-limpiar') && $('cq-limpiar').addEventListener('click', () => {
+    if (!window.confirm('¿Poner en cero todos los saldos del cuadre? Las tasas del año no se borran.')) return;
     cqCuentas().forEach((c) => { cqBorr[c.clave] = { ...(cqBorr[c.clave] || {}), monto: '' }; });
     cqFirma = ''; if (cqCtx) dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []);
-    avisar('cq-msg', 'Casillas en cero. Toca «Guardar saldos» para dejarlo así.', true);
+    cqCambio(); avisar('cq-msg', 'Casillas en cero. Se guarda solo.', true);
   });
+  window.addEventListener('beforeunload', (e) => { if (Object.keys(cqBorr).length) { cqRespaldo(); e.preventDefault(); e.returnValue = ''; } });
 
   let baseEditando = false, baseBorrador = null;
   function dibujarContabilidad() {
