@@ -2421,7 +2421,7 @@
     const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa'; tas.title = 'COP por 1 ' + vv.moneda;
     tas.value = cqBorr[c.clave] && cqBorr[c.clave].tasa !== undefined ? cqBorr[c.clave].tasa : vv.tasa && vv.moneda !== 'COP' ? String(vv.tasa).replace('.', ',') : '';
     const cop = document.createElement('div'); cop.className = 'cq-cop';
-    const pintar = () => { const v = cqValor(c); tas.hidden = v.moneda === 'COP'; sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · tasa ' + (v.tasa ? num.format(v.tasa) : 'sin tasa'); cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop0(v.cop); cop.hidden = v.moneda === 'COP'; cqTotales(); };
+    const pintar = () => { const v = cqValor(c); tas.hidden = v.moneda === 'COP'; sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · tasa ' + (v.tasa ? v.tasa.toLocaleString('es-CO', { maximumFractionDigits: 4 }) : 'sin tasa'); cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop0(v.cop); cop.hidden = v.moneda === 'COP'; cqTotales(); };
     const cop0 = (n) => cop_.format(n);
     const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); };
     inp.addEventListener('input', () => set('monto', inp.value));
