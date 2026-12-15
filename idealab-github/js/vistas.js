@@ -2258,6 +2258,16 @@
   const leerNum = (t) => { const s0 = String(t || '').trim().replace(/\s/g, ''); if (!s0) return null; let s1 = s0; if (s1.includes(',')) s1 = s1.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s1)) s1 = s1.replace(/\./g, ''); const n = Number(s1); return Number.isFinite(n) && n > 0 ? n : null; };
   // Periodo de cierre de una fecha: quincena hasta nov 2026, mes desde dic 2026
   const quincenaDe = periodoCierreDe;
+  // «Queda en su cuenta» de un proveedor en un periodo: ventas − avances enviados − descuadres (en su moneda)
+  function quedaEnCuenta(periodo, pais, filasLP) {
+    const A = dash.data('avances'), av = A.status === 'ok' ? A.data : [];
+    const r = filasLP.find((x) => x.periodo === periodo && x.pais === pais);
+    const todos = av.filter((a) => a.periodo === periodo && a.pais === pais);
+    const ventasL = r ? r.ventas_local || 0 : 0;
+    const enviado = todos.filter((a) => !esDescuadre(a)).reduce((s0, a) => s0 + (a.monto || 0), 0);
+    const desc = todos.filter(esDescuadre).reduce((s0, a) => s0 + (a.monto || 0), 0);
+    return Math.round((ventasL - enviado - desc) * 100) / 100;
+  }
   function dibujarAvances(tots, filasLP, etq) {
     const A = dash.data('avances'), PA = dash.data('paises');
     const av = A.status === 'ok' ? A.data : [];
@@ -2412,7 +2422,7 @@
     const prov = cqCtx.paises.filter((p) => (mon[p] || 'COP') !== 'COP').map((p) => {
       const pr = provs.find((r) => String(r.rol).localeCompare(p, 'es', { sensitivity: 'base' }) === 0);
       const lp = cqCtx.filasLP.find((r) => r.periodo === cqCtx.t.periodo && r.pais === p);
-      return { clave: 'Proveedor ' + p, nombre: p + (pr ? ' · ' + pr.nombre : ''), sub: '', grupo: 'prov', moneda: mon[p], tasaDef: lp && lp.tasa ? lp.tasa : 0 };
+      return { clave: 'Proveedor ' + p, nombre: p + (pr ? ' · ' + pr.nombre : ''), sub: '', grupo: 'prov', moneda: mon[p], tasaDef: lp && lp.tasa ? lp.tasa : 0, auto: quedaEnCuenta(cqCtx.t.periodo, p, cqCtx.filasLP) };
     });
     return [...bancos, ...prov];
   }
@@ -2421,7 +2431,8 @@
   function cqValor(c) {
     const G = cqGuardados()[c.clave] || {}, b = cqBorr[c.clave] || {};
     const moneda = b.moneda || (c.grupo === 'prov' ? c.moneda : G.rol || 'COP');
-    const monto = b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
+    // Proveedores: el saldo sale solo de Avances de proveedores («Queda en su cuenta» del cierre elegido)
+    const monto = c.grupo === 'prov' ? c.auto || 0 : b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
     let tasa = 1, fuente = 'cop';
     if (moneda !== 'COP') { const a = cqTasaAnual(moneda); if (a) { tasa = a; fuente = 'anual'; } else { tasa = G.tasa || c.tasaDef || 0; fuente = tasa ? 'cierre' : 'nada'; } }
     return { moneda, monto, tasa, fuente, cop: Math.round(monto * tasa) };
@@ -2432,7 +2443,8 @@
     const ins = document.createElement('div'); ins.className = 'cq-ins';
     const vv = cqValor(c);
     const inp = document.createElement('input'); inp.className = 'ag-in'; inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = '0';
-    inp.value = cqBorr[c.clave] && cqBorr[c.clave].monto !== undefined ? cqBorr[c.clave].monto : cqMiles(vv.monto);
+    inp.value = c.grupo === 'prov' ? new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(vv.monto) : cqBorr[c.clave] && cqBorr[c.clave].monto !== undefined ? cqBorr[c.clave].monto : cqMiles(vv.monto);
+    if (c.grupo === 'prov') { inp.readOnly = true; inp.tabIndex = -1; inp.classList.add('cq-auto'); inp.title = 'Automático: lo que «Queda en su cuenta» en Avances de proveedores'; }
     inp.setAttribute('aria-label', 'Saldo en ' + c.nombre);
     const cop = document.createElement('div'); cop.className = 'cq-cop';
     // Tasa del año de esta moneda, al lado de su saldo (una por moneda, sirve todo el año)
@@ -2442,7 +2454,7 @@
     const pintar = () => {
       ponerTasa();
       const v = cqValor(c);
-      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
+      sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + (c.grupo === 'prov' ? ' · automático' : '') + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
       cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop_.format(v.cop); cop.hidden = v.moneda === 'COP';
     };
     const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
@@ -2532,7 +2544,7 @@
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
     // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
-    const firma = cqAnio() + '|' + cs.map((c) => c.clave + ':' + c.tasaDef).join('|') + '#' + JSON.stringify(G);
+    const firma = cqAnio() + '|' + cs.map((c) => c.clave + ':' + c.tasaDef + ':' + (c.auto || 0)).join('|') + '#' + JSON.stringify(G);
     if (firma !== cqFirma) {
       if (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON' && cqFirma) { cqPend = true; }
       else {
@@ -2588,7 +2600,7 @@
   $('cq-guardar') && $('cq-guardar').addEventListener('click', () => cqGuardar(false));
   $('cq-limpiar') && $('cq-limpiar').addEventListener('click', () => {
     if (!window.confirm('¿Poner en cero todos los saldos del cuadre? Las tasas del año no se borran.')) return;
-    cqCuentas().forEach((c) => { cqBorr[c.clave] = { ...(cqBorr[c.clave] || {}), monto: '' }; });
+    cqCuentas().filter((c) => c.grupo !== 'prov').forEach((c) => { cqBorr[c.clave] = { ...(cqBorr[c.clave] || {}), monto: '' }; });
     cqFirma = ''; if (cqCtx) dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []);
     cqCambio(); avisar('cq-msg', 'Casillas en cero. Se guarda solo.', true);
   });
