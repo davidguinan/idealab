@@ -2403,7 +2403,7 @@
 
   // ---- Cuadre de caja: dónde está la plata hoy (bancos + cuentas de los proveedores) frente a lo que sale en el reparto ----
   // Se guarda en Config!M:Q (cuenta, monto, moneda, tasa, actualizado) para que los dos socios vean lo mismo.
-  // Se guarda solo mientras escribes (y queda un respaldo en este navegador por si se va el internet).
+  // Solo se guarda cuando tocas «Guardar» (mientras tanto queda un respaldo en este navegador por si se cierra).
   // La tasa de cambio la pones tú una vez al año por moneda (filas «Tasa AAAA MON» en el mismo bloque).
   const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
   const CQ_LS = 'idealab_cuadre_borrador';
@@ -2538,7 +2538,7 @@
     const adelantos = adlTotal(t.periodo);
     cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
-    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Se guarda solo y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
+    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Toca «Guardar» cuando termines y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
     const esp = $('cq-esperado'); esp.replaceChildren();
     const lin = (n, v, sub) => { const r = document.createElement('div'); r.className = 'row'; const a = document.createElement('div'); a.textContent = n; if (sub) { const s = document.createElement('small'); s.textContent = sub; a.appendChild(s); } const b = document.createElement('div'); b.className = 'v' + (v < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(v || 0); r.append(a, b); esp.appendChild(r); };
@@ -2577,25 +2577,25 @@
     const cs = cqCuentas(), G = cqGuardados();
     const firma = cqAnio() + '|' + cs.map((c) => c.clave + ':' + c.tasaDef + ':' + (c.auto || 0)).join('|') + '#' + JSON.stringify(G);
     if (firma !== cqFirma) {
-      if (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON' && cqFirma) { cqPend = true; }
+      // Mientras haya saldos sin guardar o estés escribiendo, las casillas no se tocan
+      if (cqFirma && (Object.keys(cqBorr).length || (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON'))) { cqPend = true; }
       else {
         cqFirma = firma; cqPend = false; cqPintores = [];
         const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
         cs.forEach((c) => cqFila(c, c.grupo === 'banco' ? bq : pq));
         if (!cs.some((c) => c.grupo === 'prov')) { const e = document.createElement('p'); e.className = 'ag-empty'; e.textContent = 'No hay países con moneda distinta al peso.'; pq.appendChild(e); }
-        if (!cqTimer && !cqGuardando) $('cq-act').textContent = Object.keys(cqBorr).length ? 'Hay cambios sin guardar: se guardan solos…' : cqTextoAct();
+        if (!cqTimer && !cqGuardando) $('cq-act').textContent = Object.keys(cqBorr).length ? 'Hay cambios sin guardar: toca «Guardar».' : cqTextoAct();
       }
     }
     cqTotales();
-    if (Object.keys(cqBorr).length && !cqTimer && !cqGuardando) cqProgramar(1500);
   }
   // Cuando sales de las casillas, se arma lo que quedó pendiente (por ejemplo, lo que guardó tu socia)
   $('cuadre-card') && $('cuadre-card').addEventListener('focusout', () => setTimeout(() => {
-    const card = $('cuadre-card'); if (cqPend && cqCtx && !card.contains(document.activeElement)) { cqFirma = ''; dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []); }
+    const card = $('cuadre-card'); if (cqPend && cqCtx && !Object.keys(cqBorr).length && !card.contains(document.activeElement)) { cqFirma = ''; dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []); }
   }, 50));
   function cqRespaldo() { try { if (Object.keys(cqBorr).length) localStorage.setItem(CQ_LS, JSON.stringify({ b: cqBorr, t: Date.now() })); else localStorage.removeItem(CQ_LS); } catch (e) { /* sin almacenamiento */ } }
   function cqProgramar(ms) { clearTimeout(cqTimer); cqTimer = setTimeout(() => { cqTimer = null; cqGuardar(true); }, ms); }
-  function cqCambio() { cqRespaldo(); $('cq-act').textContent = 'Cambios sin guardar: se guardan solos en un momento…'; cqProgramar(2000); }
+  function cqCambio() { cqRespaldo(); $('cq-act').textContent = 'Cambios sin guardar: toca «Guardar» cuando termines.'; }
   async function cqGuardar(solo) {
     if (!cqCtx) return;
     if (cqGuardando) { cqOtraVez = true; return; }
@@ -2633,16 +2633,19 @@
       if (!solo) avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); else $('cq-msg').textContent = '';
       // Ya no se recarga todo el dashboard después de cada saldo (eso era el «Actualizando…» que frenaba):
       // lo guardado se ve al instante y la socia lo recibe en la próxima carga normal.
-    } catch (e) { avisar('cq-msg', 'No se pudo guardar (queda guardado en este navegador y se vuelve a intentar): ' + textoError(e), false); $('cq-act').textContent = 'Sin guardar en el servidor'; cqOtraVez = true; setTimeout(() => { if (cqOtraVez && !cqGuardando) { cqOtraVez = false; cqProgramar(1); } }, 20000); cqGuardando = false; b.disabled = false; return; }
+    } catch (e) { avisar('cq-msg', 'No se pudo guardar (lo anotado sigue aquí; toca «Guardar» otra vez): ' + textoError(e), false); $('cq-act').textContent = 'Sin guardar en el servidor'; cqOtraVez = false; cqGuardando = false; b.disabled = false; return; }
     cqGuardando = false; b.disabled = false; cqTotales();
-    if (cqOtraVez || Object.keys(cqBorr).length) { cqOtraVez = false; cqProgramar(800); }
+    if (cqOtraVez) { cqOtraVez = false; cqGuardar(false); }
+    else if (Object.keys(cqBorr).length) $('cq-act').textContent = 'Cambios sin guardar: toca «Guardar» cuando termines.';
+    // Si mientras tenías cambios llegó algo nuevo (por ejemplo, de tu socia), se arma ahora
+    else if (cqPend && cqCtx) { cqFirma = ''; dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []); }
   }
   $('cq-guardar') && $('cq-guardar').addEventListener('click', () => cqGuardar(false));
   $('cq-limpiar') && $('cq-limpiar').addEventListener('click', () => {
     if (!window.confirm('¿Poner en cero todos los saldos del cuadre? Las tasas del año no se borran.')) return;
     cqCuentas().filter((c) => c.grupo !== 'prov').forEach((c) => { cqBorr[c.clave] = { ...(cqBorr[c.clave] || {}), monto: '' }; });
     cqFirma = ''; if (cqCtx) dibujarCuadre(cqCtx.t, cqCtx.filasLP, cqCtx.paises, cqCtx.pagos || []);
-    cqCambio(); avisar('cq-msg', 'Casillas en cero. Se guarda solo.', true);
+    cqCambio(); avisar('cq-msg', 'Casillas en cero. Toca «Guardar» para dejarlo así.', true);
   });
   window.addEventListener('beforeunload', (e) => { if (Object.keys(cqBorr).length) { cqRespaldo(); e.preventDefault(); e.returnValue = ''; } });
 
