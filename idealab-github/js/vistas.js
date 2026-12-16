@@ -606,7 +606,7 @@
   // Apagar: ROAS ≤ 1,1 los últimos 3 días con gasto (sea testeo o escala).
   // Subir presupuesto: testeo o escala con ROAS ≥ 2 los últimos 2 días · Escalar (sacar escala con ESC): testeo con ROAS ≥ 2 los últimos 3 días.
   // Si no, Mantener. Hoy solo cuenta desde el cierre de las 9 p. m. (antes el día va a medias).
-  const REGLA_APAGAR = 1.1, REGLA_ESCALAR = 2, DIAS_APAGAR = 3, DIAS_ESCALAR = 2;
+  const REGLA_APAGAR = window.IDEALAB_REGLAS.ROAS_APAGAR, REGLA_ESCALAR = window.IDEALAB_REGLAS.ROAS_META, DIAS_APAGAR = 3, DIAS_ESCALAR = 2;
   const esEscala = (nombre) => /(^|[_\s-])ESC/i.test(nombre || '');
   let idxReglas = null, idxReglasFirma = '';
   const indiceDias = () => {
@@ -631,7 +631,7 @@
     const dias = idx[campId] || {};
     const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', hour12: false }).format(new Date()));
     const serie = Object.keys(dias).filter((d) => dias[d].gasto > 0 && (d < HOY || (d === HOY && hora >= 21))).sort()
-      .map((d) => { const g = dias[d].gasto * 1.19; return { fecha: d, roas: Math.round((dias[d].ventas_cop / g) * 100) / 100 }; });
+      .map((d) => { const g = dias[d].gasto * window.IDEALAB_REGLAS.IVA; return { fecha: d, roas: Math.round((dias[d].ventas_cop / g) * 100) / 100 }; });
     const ult = (n) => serie.slice(-n);
     const esc = esEscala(nombre);
     const txt = ult(4).map((d) => fCorta(d.fecha) + ' ' + dec.format(d.roas)).join(' · ');
@@ -683,7 +683,7 @@
       });
       const V = dash.data('ventas_cop');
       (V.status === 'ok' ? V.data : []).filter((v) => v.ad_id && ads[v.ad_id] && v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => { const a = ads[v.ad_id]; a.ventas_n = (a.ventas_n || 0) + 1; a.ventas_cop = (a.ventas_cop || 0) + v.valor_cop; const x = (a.porDia[v.fecha] = a.porDia[v.fecha] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 }); x.ventas_n += 1; x.ventas_cop += v.valor_cop; });
-      const IVA = 1.19;
+      const IVA = window.IDEALAB_REGLAS.IVA;
       const REGLA = (roas, gasto) => (gasto < 20000 && (roas === null || roas < 1.8) ? 'Datos insuficientes' : roas >= 2 ? 'Escalar' : roas >= 1.8 ? 'Mantener' : roas >= 1 ? 'Bajar presupuesto' : 'Apagar');
       const filas = Object.values(ads).map((a) => {
         const g = Math.round(a.gasto), giva = Math.round(a.gasto * IVA), vn = a.ventas_n || 0, vc = Math.round(a.ventas_cop || 0);
@@ -696,7 +696,7 @@
   };
   // Día a día de UN anuncio: cada día por separado (gasto, conversaciones, ventas, ROAS…), del rango elegido
   const diaADiaAnuncio = (padre, a, st) => {
-    const IVA = 1.19;
+    const IVA = window.IDEALAB_REGLAS.IVA;
     const box = document.createElement('div'); box.className = 'cd-box ea-dia'; padre.appendChild(box);
     const dias = [];
     for (let d = st.desde; d <= st.hasta; d = sumar(d, 1)) {
@@ -950,7 +950,7 @@
         else if (x.gasto > 0) c.style.background = tc('#2B3A66');
         else c.style.background = tc('rgba(255,255,255,.04)');
         if (a.activo && i === a.serie.length - 1) c.className = 'vivo';
-        c.title = fLarga(x.fecha) + ' · ' + num.format(x.ventas_n) + ' ventas · ' + cop.format(x.ventas_cop) + ' · pauta ' + cop.format(Math.round(x.gasto * 1.19));
+        c.title = fLarga(x.fecha) + ' · ' + num.format(x.ventas_n) + ' ventas · ' + cop.format(x.ventas_cop) + ' · pauta ' + cop.format(Math.round(x.gasto * window.IDEALAB_REGLAS.IVA));
         st.appendChild(c);
       });
       const nums = document.createElement('div'); nums.className = 'vida-n';
@@ -975,7 +975,7 @@
     box.appendChild(k);
     const ley = document.createElement('div'); ley.className = 'ag-legend'; ley.innerHTML = '<span><i style="background:var(--ag-teal)"></i>Ventas del día</span><span><i style="background:var(--ag-gold)"></i>Pauta con IVA</span><span>Número encima = utilidad del día</span><span><i style="background:#A3E635"></i>ROAS ≥ 2</span><span><i style="background:#FB7185"></i>ROAS ≤ 1,1 · día en pérdida</span>'; box.appendChild(ley);
     const ch = document.createElement('div'); ch.className = 'ag-chart'; box.appendChild(ch);
-    const serie = a.serie.map((x) => ({ ...x, gasto_iva: Math.round(x.gasto * 1.19), ganancia: Math.round(x.ventas_cop - x.gasto * 1.19), roas: x.gasto > 0 ? Math.round((x.ventas_cop / (x.gasto * 1.19)) * 100) / 100 : null }));
+    const serie = a.serie.map((x) => ({ ...x, gasto_iva: Math.round(x.gasto * window.IDEALAB_REGLAS.IVA), ganancia: Math.round(x.ventas_cop - x.gasto * window.IDEALAB_REGLAS.IVA), roas: x.gasto > 0 ? Math.round((x.ventas_cop / (x.gasto * window.IDEALAB_REGLAS.IVA)) * 100) / 100 : null }));
     requestAnimationFrame(() => { try { combo(ch, serie, 260); } catch (e) { console.error(e); } });
     // Lectura del ciclo de vida
     const lec = document.createElement('div'); lec.className = 'ag-lectura'; const lb2 = document.createElement('b'); lb2.textContent = 'LECTURA'; const sp = document.createElement('span'); lec.append(lb2, sp);
@@ -1635,7 +1635,7 @@
     });
     // Anuncios que pautaron con un código que no está en la biblioteca: también cuentan
     Object.values(porCod).filter((v) => !v.usado).forEach((v) => filasA.push({ c: { codigo: v.codigo || '(sin código)', producto: v.producto, sinFicha: true }, ps: [...v.paises].map((pa) => ({ pais: pa, f: v.ads.filter((a) => a.pais === pa).map((a) => a.inicio).sort()[0], fin: v.ads.some((a) => a.pais === pa && a.activo) ? '' : v.ads.filter((a) => a.pais === pa).map((a) => a.fin).sort().slice(-1)[0], nuevo: true })), v }));
-    const IVA = 1.19;
+    const IVA = window.IDEALAB_REGLAS.IVA;
     const estadoDe = (c, ps, v) => {
       const sigue = ps.some((p) => !p.fin) || (v && v.vivo);
       const rd = c.rendimiento || {};
@@ -3189,7 +3189,7 @@
     const nomMes = (ym) => MESES_L[Number(ym.slice(5, 7)) - 1];
     $('bit-tit').textContent = nomMes(mesAct).charAt(0).toUpperCase() + nomMes(mesAct).slice(1) + ' (1 al ' + dHoy + ') frente a ' + nomMes(mesAnt) + ' al mismo día' + (paisCierre ? ' · ' + paisCierre : '');
     const bk = $('bit-kpis'); bk.replaceChildren();
-    const roasDe = (x) => (x.gasto > 0 ? x.ventas / (x.gasto * 1.19) : null);
+    const roasDe = (x) => (x.gasto > 0 ? x.ventas / (x.gasto * window.IDEALAB_REGLAS.IVA) : null);
     [['Ventas', 'ventas', cop], ['Pauta + gastos', 'costos', cop, true], ['Utilidad', 'utilidad', cop], ['N.º de ventas', 'ventas_n', num], ['ROAS', 'roas', null]].forEach(([lb, k, fmt_, alReves]) => {
       const a = k === 'roas' ? roasDe(aHoy) : aHoy[k], b = k === 'roas' ? roasDe(antMismo) : antMismo[k], full = k === 'roas' ? roasDe(antFull) : antFull[k];
       const fx = (v) => (v === null || v === undefined ? '—' : fmt_ ? fmt_.format(Math.round(v)) : dec.format(v));

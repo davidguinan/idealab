@@ -1,5 +1,7 @@
 /* IdeaLab app · motor de datos: reemplaza al dashboard de Claude y habla con el servidor de Apps Script */
 (function () {
+  // Reglas fijas del negocio, en un solo lugar: IVA de la pauta de Meta (19 %) y colchón de la tasa (2 %).
+  window.IDEALAB_REGLAS = Object.freeze({ IVA: 1.19, COLCHON_TASA_PCT: 2, ROAS_META: 2, ROAS_APAGAR: 1.1 });
   // Tema: oscuro por defecto; cada persona puede dejarlo en claro (se recuerda en este dispositivo)
   try { document.documentElement.dataset.tema = localStorage.getItem('idealab_tema') === 'claro' ? 'claro' : 'oscuro'; } catch (e) { document.documentElement.dataset.tema = 'oscuro'; }
   // Colores fijos de las gráficas, ajustados al tema

@@ -318,7 +318,7 @@
   // cuando el dinero se cambie a pesos. Por defecto 2 % (decisión de dic 2026); se cambia con una fila «Colchón tasa» en la pestaña Config.
   // Solo se resta a las tasas automáticas (pestaña Tasas); la tasa que se escribe a mano en Contabilidad se usa tal cual.
   // El servidor (resumen de ONY por WhatsApp y Meta_diario) usa exactamente el mismo valor (Calidad.gs → colchonTasa_).
-  const COLCHON_TASA_DEF = 2; // descuento conservador por defecto; la de cada país se puede poner a mano en Contabilidad
+  const COLCHON_TASA_DEF = window.IDEALAB_REGLAS.COLCHON_TASA_PCT; // descuento conservador por defecto; la de cada país se puede poner a mano en Contabilidad
   // Campañas sin país (ventas por la página web): su pauta se reparte en partes iguales entre estos países.
   // Regla de David (16 dic 2026): el gasto de TSL_ART_VD12 va un tercio a Chile, uno a Argentina y uno a Colombia.
   const REPARTO_SIN_PAIS = [{ prefijo: 'tsl_', paises: ['Chile', 'Argentina', 'Colombia'] }];
@@ -413,7 +413,7 @@
     description: 'Gasto, pauta con IVA (19 %), ventas, utilidad, ROAS, conversaciones, % de conversión, costo por conversación y recomendación del rango (Escalar ROAS ≥ 2; Mantener 1,8–2; Bajar 1–1,8; Apagar < 1 con más de $20.000 de gasto): total, por país, por campaña y por anuncio. Utilidad = ventas − gasto × 1,19; ROAS = ventas ÷ (gasto × 1,19); % conversión = ventas ÷ conversaciones.',
     inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre'],
     fn: (meta_rango, ventas_cop, meta_campanas, meta_conjuntos, paises, tasas, tasas_cierre) => {
-      const IVA = 1.19;
+      const IVA = window.IDEALAB_REGLAS.IVA;
       const monedaDe = {}; paises.forEach((x) => { if (!monedaDe[x.pais]) monedaDe[x.pais] = x.moneda; });
       const fechasT = tasas.map((t) => t.fecha).sort();
       const tasaAl = (mon, f, campo) => { if (mon === 'COP') return 1; const d = fechasT.filter((x) => x <= f).reverse().find((x) => { const t = tasas.find((y) => y.fecha === x); return t && t[mon]; }); const t = d && tasas.find((y) => y.fecha === d); return t ? t[campo || mon] : null; };
@@ -505,7 +505,7 @@
     description: 'Por día: pauta con IVA, ventas, utilidad, ROAS, conversaciones y % de conversión, en total, por país y por campaña (días cerrados de Meta_diario y hoy en vivo).',
     inputs: ['meta_dias', 'ventas_cop', 'paises'],
     fn: (meta_dias, ventas_cop, paises) => {
-      const IVA = 1.19;
+      const IVA = window.IDEALAB_REGLAS.IVA;
       const prefijos = paises.map((p) => [p.prefijo.toLowerCase(), p.pais]).sort((x, y) => y[0].length - x[0].length);
       const paisDe = (c) => (prefijos.find(([p]) => c.toLowerCase().startsWith(p)) || [null, 'Otro'])[1];
       const adInfo = {};
@@ -541,7 +541,7 @@
     description: 'Por anuncio: primer y último día con pauta (Meta_diario + hoy), si sigue activo, días de vida, primera venta, ventas, pauta con IVA, utilidad, ROAS y su serie día a día.',
     inputs: ['meta_dias', 'ventas_cop', 'meta_creativos', 'paises'],
     fn: (meta_dias, ventas_cop, meta_creativos, paises) => {
-      const IVA = 1.19;
+      const IVA = window.IDEALAB_REGLAS.IVA;
       const prefijos = paises.map((p) => [p.prefijo.toLowerCase(), p.pais]).sort((x, y) => y[0].length - x[0].length);
       const paisDe = (c) => (prefijos.find(([p]) => String(c || '').toLowerCase().startsWith(p)) || [null, 'Otro'])[1];
       const activos = new Set(meta_creativos.filter((a) => a.estado === 'ACTIVE').map((a) => String(a.ad_id)));
@@ -584,7 +584,7 @@
     description: 'Dos ventanas de 3 días por anuncio: cierre de hoy (antier, ayer y hoy en vivo) y cierre anterior (los 3 días cerrados antes de hoy). ROAS (ventas ÷ pauta con IVA) de cada día, combinado, y si los tres días tienen ROAS igual o mayor a 2,0. El tablero muestra el cierre de hoy desde las 9 p. m. (hora Colombia) y el anterior antes de esa hora.',
     inputs: ['meta_dias', 'meta_hoy', 'ventas_cop'],
     fn: (meta_dias, meta_hoy, ventas_cop) => {
-      const IVA = 1.19;
+      const IVA = window.IDEALAB_REGLAS.IVA;
       const fechas = meta_dias.map((r) => r.fecha).filter(Boolean).sort();
       if (!fechas.length) return [];
       const mas = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -768,7 +768,7 @@
         return out;
       };
       const pct = (config, re, def) => { const f = config.find((c) => c.tipo === 'porcentaje' && re.test(c.parametro)); return f && f.valor !== null ? f.valor : def; };
-        const IVA = 1.19;
+        const IVA = window.IDEALAB_REGLAS.IVA;
         const monedaDe = {}; paises.forEach((x) => { if (!monedaDe[x.pais]) monedaDe[x.pais] = x.moneda; });
         const fechasT = tasas.map((t) => t.fecha).sort();
         const tasaAl = (mon, f, real) => { if (mon === 'COP') return 1; const d = fechasT.filter((x) => x <= f).reverse().find((x) => { const t = tasas.find((y) => y.fecha === x); return t && t[mon]; }); const t = d && tasas.find((y) => y.fecha === d); return t ? (real ? t[mon + '_real'] || t[mon] : t[mon]) : null; };
