@@ -368,10 +368,34 @@
     const t = tasas.filter((x) => x.fecha <= f && x[moneda]).sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
     return t ? t[moneda] : null;
   };
+  // Tasa de los avances (regla de David, 16 dic 2026): desde el cierre mensual (dic 2026), si un proveedor ya envió plata
+  // en ese mes, la tasa del país es la MÁS BAJA a la que llegó uno de sus envíos (la que dio menos pesos), en todo el dashboard.
+  // Así el reparto nunca cuenta más pesos de los que de verdad llegan. Los descuadres no cuentan (no es plata que llegó).
+  // Una tasa puesta a mano en Contabilidad (Tasas_cierre) sigue mandando; sin avances en el mes se usa la de la pestaña Tasas.
+  dash.calc('tasas_cierre_ef', {
+    title: 'Tasa del cierre por país',
+    description: 'La tasa de cada país y periodo de cierre: la puesta a mano (Tasas_cierre) o, desde dic 2026, la más baja de los avances del mes (filas con auto = avances).',
+    inputs: ['tasas_cierre', 'avances'],
+    fn: (tasas_cierre, avances) => {
+      const out = (tasas_cierre || []).map((t) => ({ ...t }));
+      const min = {};
+      (avances || []).forEach((a) => {
+        const per = String(a.periodo || '');
+        if (!/^\d{4}-\d{2}-M$/.test(per) || per.slice(0, 7) < MENSUAL_DESDE) return;
+        if (!a.moneda || a.moneda === 'COP' || !(a.tasa > 0) || !(a.monto > 0)) return;
+        if (/^\s*\[DESCUADRE\]/i.test(String(a.nota || ''))) return;
+        const k = per + '|' + a.pais;
+        if (!min[k] || a.tasa < min[k].tasa) min[k] = { periodo: per, pais: a.pais, moneda: a.moneda, tasa: a.tasa, quien: '', fecha: a.fecha, auto: 'avances', n: 0 };
+      });
+      (avances || []).forEach((a) => { const m = min[String(a.periodo || '') + '|' + a.pais]; if (m && a.tasa > 0 && !/^\s*\[DESCUADRE\]/i.test(String(a.nota || ''))) m.n += 1; });
+      Object.values(min).forEach((m) => { if (!out.some((t) => t.periodo === m.periodo && t.pais === m.pais && t.tasa)) out.push(m); });
+      return out;
+    },
+  });
   // La misma tasa única para cualquier pantalla (Evaluar anuncios, Avances, Cuadre de caja…): la de Contabilidad del periodo.
   window.idealabTasaUnica = (moneda, pais, fecha) => {
     if (!moneda || moneda === 'COP') return 1;
-    const T = window.dash.data('tasas_aj'), TC = window.dash.data('tasas_cierre');
+    const T = window.dash.data('tasas_aj'), TC = window.dash.data('tasas_cierre_ef');
     if (T.status !== 'ok') return null;
     if (!pais) { const PA = window.dash.data('paises'); const p = PA.status === 'ok' ? PA.data.find((x) => x.moneda === moneda) : null; pais = p ? p.pais : ''; }
     const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
@@ -380,7 +404,7 @@
   dash.calc('ventas_cop', {
     title: 'Ventas en pesos colombianos',
     description: 'Cada venta convertida a COP con la tasa única del cierre de su periodo (quincena hasta nov 2026, mes desde dic 2026) y país (la puesta a mano en Tasas_cierre o la de Tasas al cierre), igual que en Contabilidad.',
-    inputs: ['ventas', 'tasas_aj', 'tasas_cierre'],
+    inputs: ['ventas', 'tasas_aj', 'tasas_cierre_ef'],
     fn: (ventas, tasas, tasas_cierre) => {
       // La tasa solo depende de moneda, país y periodo de cierre: se busca una vez por combinación y se reutiliza
       // (antes se buscaba venta por venta; el resultado es exactamente el mismo)
@@ -421,7 +445,7 @@
   dash.calc('resumen', {
     title: 'Resultados del rango elegido',
     description: 'Gasto, pauta con IVA (19 %), ventas, utilidad, ROAS, conversaciones, % de conversión, costo por conversación y recomendación del rango (Escalar ROAS ≥ 2; Mantener entre 1,1 y 2; Apagar ≤ 1,1; con menos de $20.000 de gasto y ROAS bajo 2, datos insuficientes): total, por país, por campaña y por anuncio. Utilidad = ventas − gasto × 1,19; ROAS = ventas ÷ (gasto × 1,19); % conversión = ventas ÷ conversaciones.',
-    inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre', 'meta_dias'],
+    inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre_ef', 'meta_dias'],
     fn: (meta_rango, ventas_cop, meta_campanas, meta_conjuntos, paises, tasas, tasas_cierre, meta_dias) => {
       const IVA = window.IDEALAB_REGLAS.IVA;
       const monedaDe = {}; paises.forEach((x) => { if (!monedaDe[x.pais]) monedaDe[x.pais] = x.moneda; });
@@ -779,7 +803,7 @@
   dash.calc('liquidacion', {
     title: 'Cierres por quincena (hasta nov 2026) y por mes',
     description: 'Por periodo (filas total) y por periodo y país (filas pais, también en moneda local con la tasa de Tasas al cierre del periodo): ventas, pauta con IVA, utilidad de países, gastos, utilidad total, comisión de proveedores (% de la utilidad de cada país, si es positiva), nómina (% de lo que queda tras pagar a los proveedores; si hay trabajadores en Config, la suma de sus % y una fila trabajador por persona con su pago), empresa (% de lo que queda tras proveedores y nómina), diezmo (% de lo que queda tras la empresa, 10 % por defecto) y lo que queda para cada socio, con los porcentajes de la pestaña Config.',
-    inputs: ['meta_dias', 'ventas', 'gastos', 'config', 'paises', 'tasas_aj', 'facturas_cont', 'tasas_cierre', 'cierres', 'cierres_paises'],
+    inputs: ['meta_dias', 'ventas', 'gastos', 'config', 'paises', 'tasas_aj', 'facturas_cont', 'tasas_cierre_ef', 'cierres', 'cierres_paises'],
     fn: (meta_dias, ventas_raw, gastos0, config, paises, tasas, facturas_cont, tasas_cierre, cierres, cierres_paises) => {
       // Gastos pagados y pendientes + facturas por pagar: todos se descuentan en el periodo de su fecha de creación (quincena hasta nov 2026, mes desde dic 2026)
       const gastos = [...gastos0, ...facturas_cont.map((f) => ({ fecha: f.creada, valor: f.valor, pais: 'General', concepto: f.concepto + ' (pendiente)' }))];
@@ -873,7 +897,7 @@
             if (x.gasto || x.ventas_n || x.sobrante_local || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
               gastos: g_p, utilidad_total: util, utilidad_final: ut_fin, proveedores: com, pct_trab: P_TRAB, nomina: nom_p, pct_emp: P_EMP, empresa: emp_p, pct_diezmo: P_DIEZ, diezmo: diez_p, pct_s1: S1, pct_s2: S2, socio1: Math.round((resto_p * S1) / 100), socio2: Math.round((resto_p * S2) / 100),
               rentabilidad: pauta_iva > 0 ? Math.round((util / pauta_iva) * 1000) / 10 : null, roas: x.gasto > 0 ? Math.round((ventasCop / (x.gasto * IVA)) * 100) / 100 : null,
-              moneda, tasa, tasa_real, tasa_auto, tasa_manual: !!manual, tasa_quien: manual ? manual.quien : '', fecha_tasa: fCierre, colchon_tasa: colchonTasa(), ventas_local, sobrante_local: r2(x.sobrante_local || 0), pauta_local, gastos_local, utilidad_local, comision_local, utilidad_final_local: utilidad_local === null ? null : r2(utilidad_local - comision_local) });
+              moneda, tasa, tasa_real, tasa_auto, tasa_manual: !!manual && !manual.auto, tasa_avances: manual && manual.auto === 'avances' ? manual.n || 1 : 0, tasa_quien: manual ? manual.quien : '', fecha_tasa: fCierre, colchon_tasa: colchonTasa(), ventas_local, sobrante_local: r2(x.sobrante_local || 0), pauta_local, gastos_local, utilidad_local, comision_local, utilidad_final_local: utilidad_local === null ? null : r2(utilidad_local - comision_local) });
           });
           const gasto_total = Math.round(gs.reduce((s, g) => s + g.valor, 0));
           const util_total = util_p - gasto_total;
@@ -956,7 +980,7 @@
           const r = pai.find((x) => x.periodo === c.id && x.pais === c.pais); if (!r) return;
           r.calculado = { ...r };
           ['moneda', 'tasa', 'ventas_n', 'ventas_local', 'ventas', 'gastos', 'pauta_iva', 'utilidad', 'pct_prov', 'comision', 'comision_local', 'utilidad_final', 'gastos_local', 'pauta_local', 'utilidad_local', 'utilidad_final_local'].forEach((k) => { if (c[k] !== null && c[k] !== undefined && c[k] !== '') r[k] = c[k]; });
-          r.utilidad_total = r.utilidad; r.proveedores = r.comision; r.guardado = true; r.tasa_manual = false;
+          r.utilidad_total = r.utilidad; r.proveedores = r.comision; r.guardado = true; r.tasa_manual = false; r.tasa_avances = 0;
         });
           return [...tot.map((t) => ({ nivel: 'total', clave: t.periodo, ...t })), ...pai.map((p) => ({ nivel: 'pais', ...p })), ...pagos];
     },

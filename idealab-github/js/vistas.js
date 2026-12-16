@@ -2375,7 +2375,8 @@
     const LP = dash.data('liquidacion_paises'); const r = LP.status === 'ok' ? LP.data.find((x) => x.pais === pais && x.periodo === per) || LP.data.filter((x) => x.pais === pais).pop() : null;
     const PA = dash.data('paises'); const p = PA.status === 'ok' ? PA.data.find((x) => x.pais === pais) : null;
     $('av-mon').textContent = '(' + (p ? p.moneda : 'moneda local') + ')';
-    // La tasa no se escribe aquí: es la única de Contabilidad para ese cierre y país
+    // La tasa a la que llegó ESTE envío se escribe aquí (se sugiere la del cierre): la más baja de los avances del mes
+    // pasa a ser la tasa del país en todo el dashboard (regla de dic 2026)
     const tU = p ? tasaAvance(per, pais, p.moneda, LP.status === 'ok' ? LP.data : []) : null;
     $('av-tasa').value = p && p.moneda === 'COP' ? '1' : tU ? String(tU).replace('.', ',') : '';
     avCalc();
@@ -2385,6 +2386,7 @@
   $('av-fecha').addEventListener('change', () => { if ($('av-fecha').value) $('av-per').value = quincenaDe($('av-fecha').value); avTasaSugerida(); });
   $('av-per').addEventListener('change', avTasaSugerida);
   $('av-monto').addEventListener('input', avCalc);
+  $('av-tasa').addEventListener('input', avCalc);
   // Tipo: avance (plata que llega), descuadre (plata que falta) o sobrante (plata de más sin venta, va al Excel)
   const avTipo = () => {
     const t = $('av-tipo').value;
@@ -2410,7 +2412,7 @@
       } catch (e) { avisar('av-msg', 'No se pudo guardar: ' + (e.message || e), false); }
       b.disabled = false; return;
     }
-    if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', !tasa && fecha && pais && monto && periodo ? 'Falta la tasa de ' + pais + ' en Contabilidad: ponla allí (✏️ Cambiar tasa) y vuelve a registrar.' : 'Falta la fecha, el país, el monto o el cierre.', false); return; }
+    if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', !tasa && fecha && pais && monto && periodo ? 'Escribe la tasa a la que llegó este envío (pesos por 1 ' + (p ? p.moneda : '') + ').' : 'Falta la fecha, el país, el monto o el cierre.', false); return; }
     const b = $('av-guardar'); b.disabled = true; avisar('av-msg', 'Guardando…', true);
     const notaT = $('av-nota').value.trim(), nota = tipo === 'descuadre' ? (MARCA_DESC + ' ' + notaT).trim() : notaT;
     try {
@@ -3005,7 +3007,7 @@
       lineaDoble('Ventas del periodo · ' + num.format(r.ventas_n || 0) + (r.ventas_n === 1 ? ' venta' : ' ventas'), cop.format(r.ventas), fLocal(r.ventas_local, r.moneda), 'ventas');
       if (r.sobrante_local) lineaTxt('Incluye sobrante sin registro de venta', fLocal(r.sobrante_local, r.moneda), local && r.tasa ? '≈ ' + cop.format(Math.round(r.sobrante_local * r.tasa)) : '');
       if (local) {
-        const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
+        const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_avances ? 'la más baja de ' + r.tasa_avances + (r.tasa_avances === 1 ? ' avance' : ' avances') + ' del mes · la de la hoja era ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
         // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre). Un cierre guardado ya no se toca: su tasa quedó fija.
         if (r.guardado) { const fx = document.createElement('small'); fx.className = 'rc-tasa-msg'; fx.textContent = '🔒 Tasa fija del cierre guardado: ya no se cambia.'; d.appendChild(fx); }
         else {

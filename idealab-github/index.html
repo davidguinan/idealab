@@ -392,7 +392,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <label><span id="av-fecha-t">Fecha de envío</span><input class="ag-in" type="date" id="av-fecha" min="2020-01-01" max="2099-12-31"></label>
           <label>País<select class="ag-sel" id="av-pais"></select></label>
           <label><span id="av-monto-t">Monto enviado</span> <span id="av-mon">(moneda local)</span><input class="ag-in" type="text" inputmode="decimal" id="av-monto" placeholder="ej. 8.000"></label>
-          <label class="av-solo-tasa">Tasa de Contabilidad (COP por 1)<input class="ag-in" type="text" id="av-tasa" readonly tabindex="-1" title="La misma tasa de todo el dashboard. Se cambia solo en Contabilidad (✏️ Cambiar tasa)."></label>
+          <label class="av-solo-tasa">Tasa a la que llegó (COP por 1)<input class="ag-in" type="text" inputmode="decimal" id="av-tasa" title="La tasa real de este envío. La más baja de los envíos del mes queda como la tasa del país en todo el dashboard."></label>
           <label class="av-solo-tasa">Se volvió en pesos (COP)<input class="ag-in" type="text" id="av-cop" readonly tabindex="-1"></label>
           <label class="av-solo-tasa">Cuenta para el cierre de<select class="ag-sel" id="av-per"></select></label>
           <label class="av-nota">Nota (opcional)<input class="ag-in" id="av-nota" placeholder="Banco, referencia…"></label>
