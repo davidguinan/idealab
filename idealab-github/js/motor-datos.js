@@ -87,7 +87,24 @@
     const c = ((crudo.meta_campanas && crudo.meta_campanas.data) || []).find((x) => x.campana_id === r.campana_id);
     return !!(c && String(c.cuenta_id || '') === CUENTA_PEQUE);
   };
-  const prodCamp = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esPeqTxt(txt) ? 'peque' : esCtaPeq(r) || esPeqViejoTxt(txt) ? 'viejo' : 'arte');
+  const prodNombre = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esPeqTxt(txt) ? 'peque' : esCtaPeq(r) || esPeqViejoTxt(txt) ? 'viejo' : 'arte');
+  // Fecha de inicio de cada producto: antes de ese día una fila no puede ser de ese producto (Devo y Hilo arrancaron en
+  // diciembre de 2026; la primera pauta de Devo es del 3 y la de Hilo del 9). Así un nombre con DEVO o HILO no se mete en meses pasados.
+  const INICIO_PROD = { peque: '2026-12-01', hilo: '2026-12-01' };
+  // Meta_diario guarda el nombre que tenía cada campaña ese día: con él, renombrar una campaña no cambia el producto de los
+  // días que ya pasaron. Los días que no están en Meta_diario (hoy, o un día que aún no se copió) usan el nombre actual.
+  let nomDia = {}, nomDiaDe = null;
+  const nombreDelDia = (id, f) => {
+    const md = crudo.meta_diario && crudo.meta_diario.data;
+    if (md !== nomDiaDe) { nomDiaDe = md; nomDia = {}; (md || []).forEach((x) => { if (x.campana_id && x.fecha && x.campana) nomDia[x.campana_id + '|' + x.fecha] = x.campana; }); }
+    return nomDia[id + '|' + f];
+  };
+  const prodCamp = (r, txt) => {
+    const f = String((r && r.fecha) || '').slice(0, 10);
+    const n = f && r.campana_id ? nombreDelDia(String(r.campana_id), f) : '';
+    const p = prodNombre(r, n || txt);
+    return f && INICIO_PROD[p] && f < INICIO_PROD[p] ? (p === 'peque' ? 'viejo' : 'arte') : p;
+  };
   // La misma clasificación para cualquier pantalla (Creativos → Histórico, etc.): por nombre de campaña Y por cuenta
   window.idealabProdCampana = (r) => prodCamp(r || {}, (r && r.campana) || '');
   const pctCompartidoPeque = () => {
@@ -111,7 +128,7 @@
     if (!FUENTES_VIEJO.includes(id)) return data;
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     const esViejo = (r) => { if (id !== 'ventas') return prodCamp(r, r.campana || camp[r.campana_id]) === 'viejo'; const a = prodDeProd(r.producto); return (a !== 'arte' ? a : prodDeProd(r.hoja)) === 'viejo'; };
-    const reciente = (r) => id === 'meta_hoy' || id === 'meta_vivo' || String(r.fecha || r.rango_desde || '') >= FIN_VIEJO;
+    const reciente = (r) => id === 'meta_hoy' || String(r.fecha || r.rango_desde || '') >= FIN_VIEJO; // la pauta en vivo trae su fecha: noviembre sigue contando en noviembre
     return data.filter((r) => !(esViejo(r) && reciente(r)));
   };
   const filtrarFuente = (id, data0, p) => {
@@ -412,6 +429,25 @@
         for (let k = 1; k <= 10; k++) { const d = new Date(Date.parse(hoy + 'T12:00:00Z') - k * 864e5).toISOString().slice(0, 10); if (!fechas.has(d)) faltan.push(d); }
         if (faltan.length) msgs.push('Faltan los datos cerrados de Meta del ' + faltan.reverse().map((d) => Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7))).join(', ') + ' en Meta_diario: el día a día y el rendimiento de creativos no los cuentan todavía (el servidor los completa solo).');
       }
+    } catch (e) {}
+    // Producto de cada campaña: avisa si un nombre nuevo la pasó a otro producto, o si hay pauta reciente del devocional viejo
+    try {
+      const md = ((j && j.hojas && j.hojas.meta_diario) || []).slice(1);
+      const actual = {}; ((j && j.meta && j.meta.campanas) || []).forEach((c) => { actual[String(c.id)] = c; });
+      const antes = {}; let viejoG = 0; const viejoC = new Set();
+      md.forEach((r) => {
+        const f = leerFecha(r[0]), id = String(r[3] || ''); if (!f || !id) return;
+        const x = { fecha: f, cuenta_id: String(r[1] || ''), campana_id: id };
+        const p = prodNombre(x, String(r[4] || ''));
+        if (f >= '2026-12-01') { (antes[id] = antes[id] || new Set()).add(p); const g = typeof r[9] === 'number' ? r[9] : leerValor(r[9]) || 0; if (p === 'viejo' && g > 0) { viejoG += g; viejoC.add(String(r[4] || '')); } }
+      });
+      Object.keys(antes).forEach((id) => {
+        const c = actual[id]; if (!c) return;
+        const ahora = prodNombre({ cuenta_id: c.cuenta_id, campana_id: id }, c.name);
+        const otros = [...antes[id]].filter((p) => p !== ahora);
+        if (otros.length) msgs.push('La campaña «' + c.name + '» cambió de producto al renombrarla (antes ' + otros.map((p) => NOM[p] || 'devocional viejo').join(', ') + ', ahora ' + (NOM[ahora] || 'devocional viejo') + '): los días ya guardados siguen en el producto de su nombre de ese día. Si fue un error de nombre, déjale el nombre anterior.');
+      });
+      if (viejoG > 0) msgs.push('Hay ' + Math.round(viejoG).toLocaleString('es-CO') + ' COP de pauta desde el 1 de diciembre en campañas del devocional viejo (' + [...viejoC].slice(0, 4).join(', ') + '): no se cuenta en ningún producto. Si es de Devo, ponle DEVO al nombre de la campaña.');
     } catch (e) {}
     // Errores al leer las pestañas (antes se quedaban callados y el dato salía incompleto)
     (window.idealabErroresCarga || []).forEach((m) => msgs.push('No se pudo leer: ' + m));
