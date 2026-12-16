@@ -501,7 +501,7 @@
     document.body.classList.add('cargando');
     ponerCargando(Object.keys(estado));
     try {
-      const j = await pedir({ accion: 'datos', desde: p.desde || '', hasta: p.hasta || '' });
+      const j = await pedir({ accion: 'datos', desde: p.desde || '', hasta: p.hasta || '', v: '2' }); // v 2: el servidor lee todas las pestañas de una vez (mismos datos, ~10 s menos)
       ultimoRango = (p.desde || '') + '|' + (p.hasta || '');
       window.idealabRangoActual = { desde: p.desde || HOY_APP(), hasta: p.hasta || HOY_APP() };
       cargarTodo(j);
