@@ -738,7 +738,7 @@
 
   dash.calc('liquidacion', {
     title: 'Cierres por quincena (hasta nov 2026) y por mes',
-    description: 'Por periodo (filas total) y por periodo y país (filas pais, también en moneda local con la tasa de Tasas al cierre del periodo): ventas, pauta con IVA, utilidad de países, gastos, utilidad total, comisión de proveedores (% de la utilidad de cada país, si es positiva), nómina (% de la utilidad total; si hay trabajadores en Config, la suma de sus % y una fila trabajador por persona con su pago), empresa (% de la utilidad total), diezmo (% de la utilidad después de proveedores y nómina, 10 % por defecto) y lo que queda para cada socio, con los porcentajes de la pestaña Config.',
+    description: 'Por periodo (filas total) y por periodo y país (filas pais, también en moneda local con la tasa de Tasas al cierre del periodo): ventas, pauta con IVA, utilidad de países, gastos, utilidad total, comisión de proveedores (% de la utilidad de cada país, si es positiva), nómina (% de lo que queda tras pagar a los proveedores; si hay trabajadores en Config, la suma de sus % y una fila trabajador por persona con su pago), empresa (% de lo que queda tras proveedores y nómina), diezmo (% de lo que queda tras la empresa, 10 % por defecto) y lo que queda para cada socio, con los porcentajes de la pestaña Config.',
     inputs: ['meta_dias', 'ventas', 'gastos', 'config', 'paises', 'tasas_aj', 'facturas_cont', 'tasas_cierre', 'cierres', 'cierres_paises'],
     fn: (meta_dias, ventas_raw, gastos0, config, paises, tasas, facturas_cont, tasas_cierre, cierres, cierres_paises) => {
       // Gastos pagados y pendientes + facturas por pagar: todos se descuentan en el periodo de su fecha de creación (quincena hasta nov 2026, mes desde dic 2026)
@@ -824,7 +824,7 @@
             const pauta_local = aLoc(pauta_iva), gastos_local = aLoc(g_p);
             const utilidad_local = tasa ? r2(ventas_local - pauta_local - gastos_local) : null;
             const comision_local = utilidad_local === null ? null : utilidad_local > 0 ? r2((utilidad_local * P_PROV) / 100) : 0;
-            const base_p = Math.max(util, 0);
+            const base_p = Math.max(util - com, 0);               // lo que queda del país tras pagar a su proveedor va completo al reparto
             // Reparto en cascada: cada paso sale de lo que va quedando (proveedor → nómina → empresa → diezmo → socios)
             const nom_p = Math.round((base_p * P_TRAB) / 100);
             const emp_p = Math.round((Math.max(util - com - nom_p, 0) * P_EMP) / 100);
@@ -837,17 +837,23 @@
           });
           const gasto_total = Math.round(gs.reduce((s, g) => s + g.valor, 0));
           const util_total = util_p - gasto_total;
-          const base = Math.max(util_total, 0);
-          // Utilidad de un tramo de días dentro del periodo (misma regla y mismas tasas del cierre):
-          // ventas del tramo − pauta con IVA del tramo − gastos creados en el tramo.
+          const base = Math.max(util_total - prov, 0);            // base del reparto: la utilidad que queda tras pagar a los proveedores de cada país
+          // Base del reparto en un tramo de días dentro del periodo (misma regla y mismas tasas del cierre):
+          // por país, ventas del tramo − pauta con IVA del tramo − gastos del país creados en el tramo, menos lo de su proveedor;
+          // luego se restan los gastos generales del tramo.
           const utilTramo = (d0, d1) => {
             const en = (f) => f >= d0 && f <= d1;
-            const loc = {}, gas = {};
+            const loc = {}, gas = {}, gp = {};
             ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && en(v.fecha)).forEach((v) => { loc[v.pais] = (loc[v.pais] || 0) + v.valor_local; });
             meta_dias.filter((r) => en(r.fecha)).forEach((r) => { const k = paisDe(r.campana); gas[k] = (gas[k] || 0) + r.gasto; });
+            let general = 0;
+            gastos.filter((g) => en(g.fecha)).forEach((g) => { if (g.pais === 'General' || !g.pais) general += g.valor; else gp[g.pais] = (gp[g.pais] || 0) + g.valor; });
             let u = 0;
-            [...new Set([...Object.keys(loc), ...Object.keys(gas)])].forEach((k) => { u += Math.round((loc[k] || 0) * ((monedaDe[k] || 'COP') === 'COP' ? 1 : tasaUsada[k] || 0)) - Math.round((gas[k] || 0) * IVA); });
-            return u - Math.round(gastos.filter((g) => en(g.fecha)).reduce((a, g) => a + g.valor, 0));
+            [...new Set([...Object.keys(loc), ...Object.keys(gas), ...Object.keys(gp)])].forEach((k) => {
+              const uk = Math.round((loc[k] || 0) * ((monedaDe[k] || 'COP') === 'COP' ? 1 : tasaUsada[k] || 0)) - Math.round((gas[k] || 0) * IVA) - Math.round(gp[k] || 0);
+              u += uk - (uk > 0 ? Math.round((uk * P_PROV) / 100) : 0);
+            });
+            return u - Math.round(general);
           };
           // Cada trabajador cobra su % de la utilidad de los días que trabajó en el periodo:
           // si empezó después del día 1 o se retiró antes del cierre, solo de los días entre su inicio y su salida.
