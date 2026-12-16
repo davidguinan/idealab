@@ -825,8 +825,10 @@
             const utilidad_local = tasa ? r2(ventas_local - pauta_local - gastos_local) : null;
             const comision_local = utilidad_local === null ? null : utilidad_local > 0 ? r2((utilidad_local * P_PROV) / 100) : 0;
             const base_p = Math.max(util, 0);
-            const nom_p = Math.round((base_p * P_TRAB) / 100), emp_p = Math.round((base_p * P_EMP) / 100);
-            const diez_p = Math.round((Math.max(util - com - nom_p, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedor y trabajadoras
+            // Reparto en cascada: cada paso sale de lo que va quedando (proveedor → nómina → empresa → diezmo → socios)
+            const nom_p = Math.round((base_p * P_TRAB) / 100);
+            const emp_p = Math.round((Math.max(util - com - nom_p, 0) * P_EMP) / 100);
+            const diez_p = Math.round((Math.max(util - com - nom_p - emp_p, 0) * P_DIEZ) / 100);
             const resto_p = util - com - nom_p - emp_p - diez_p;
             if (x.gasto || x.ventas_n || x.sobrante_local || g_p) pai.push({ clave: p.periodo + '|' + x.pais, periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, pais: x.pais, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, ventas: ventasCop, ventas_n: x.ventas_n, pauta_iva, utilidad: util, pct_prov: P_PROV, comision: com, conversaciones: x.conversaciones,
               gastos: g_p, utilidad_total: util, utilidad_final: ut_fin, proveedores: com, pct_trab: P_TRAB, nomina: nom_p, pct_emp: P_EMP, empresa: emp_p, pct_diezmo: P_DIEZ, diezmo: diez_p, pct_s1: S1, pct_s2: S2, socio1: Math.round((resto_p * S1) / 100), socio2: Math.round((resto_p * S2) / 100),
@@ -858,15 +860,17 @@
           });
           const nominaLlena = Math.round((base * P_TRAB) / 100);
           const nomina = trabajadores.length ? pagosP.reduce((a, x) => a + x.pago, 0) : listaTrab.length ? 0 : nominaLlena;
-          const empresa = Math.round((base * P_EMP) / 100);
-          const diezmo = Math.round((Math.max(util_total - prov - nomina, 0) * P_DIEZ) / 100); // diezmo: después de pagar proveedores y trabajadoras
+          // Reparto en cascada: la empresa sale de lo que queda tras proveedores y nómina, y el diezmo de lo que queda tras la empresa
+          const empresa = Math.round((Math.max(util_total - prov - nomina, 0) * P_EMP) / 100);
+          const diezmo = Math.round((Math.max(util_total - prov - nomina - empresa, 0) * P_DIEZ) / 100);
           pagosP.forEach(({ w, ini, fin, base_w, pago }) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago, desde: ini > p.desde ? ini : '', hasta: fin < p.hasta ? fin : '', fuera: ini > fin, base: base_w }));
           // Los cierres por país reparten la nómina real en la misma proporción
           if (nomina !== nominaLlena) {
             const fac = nominaLlena > 0 ? nomina / nominaLlena : 0;
             pai.filter((r) => r.periodo === p.periodo).forEach((r) => {
               r.nomina = Math.round(r.nomina * fac);
-              r.diezmo = Math.round((Math.max(r.utilidad - r.comision - r.nomina, 0) * P_DIEZ) / 100);
+              r.empresa = Math.round((Math.max(r.utilidad - r.comision - r.nomina, 0) * P_EMP) / 100);
+              r.diezmo = Math.round((Math.max(r.utilidad - r.comision - r.nomina - r.empresa, 0) * P_DIEZ) / 100);
               const rs = r.utilidad - r.comision - r.nomina - r.empresa - r.diezmo;
               r.socio1 = Math.round((rs * S1) / 100); r.socio2 = Math.round((rs * S2) / 100);
             });

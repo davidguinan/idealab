@@ -2881,7 +2881,9 @@
     $('liq-nota').textContent = 'Del ' + fLarga(tg.desde) + ' al ' + fLarga(tg.hasta) + (tg.completo ? '.' : ' — en curso, cifras parciales.') + (tg.parcial ? ' La pauta día a día solo está desde el ' + fLarga(tg.datos_desde) + '.' : '') + (paisCierre ? ' Incluye solo los gastos cargados a ' + paisCierre + '; los gastos «General» van al cierre global.' : '');
     document.querySelectorAll('[data-l]').forEach((el) => { el.dataset.source = fuente; el.dataset.where = 'clave=' + enc(t.clave); el.textContent = fmt(el.dataset.l, t[el.dataset.l]); if (el.dataset.l === 'utilidad_total') el.className = 'v ' + (t.utilidad_total >= 0 ? 'ag-pos' : 'ag-neg'); });
     $('liq-rent').textContent = 'Rentabilidad sobre pauta: ' + fmt('rentabilidad', t.rentabilidad) + ' · ROAS ' + fmt('roas', t.roas) + enLocal(t.utilidad_total);
-    $('rep-nota').textContent = (paisCierre ? 'Reparto de lo que deja ' + paisCierre + ': proveedor ' + t.pct_prov + '% de su utilidad · ' : 'Proveedores ' + t.pct_prov + '% de la utilidad de cada país · ') + 'trabajadores ' + num.format(t.pct_trab) + '%, empresa ' + t.pct_emp + '%' + ' de la utilidad' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras proveedores y trabajadoras' : '') + ' · el resto, ' + t.pct_s1 + '/' + t.pct_s2 + ' entre los socios.';
+    // Los cierres guardados antes del reparto en cascada sacaban la empresa de la utilidad completa: el texto dice la regla con la que se calculó cada uno
+    const enCascada = Math.abs(Math.round((Math.max((t.utilidad_total || 0) - (t.proveedores || 0) - (t.nomina || 0), 0) * (t.pct_emp || 0)) / 100) - (t.empresa || 0)) <= 2;
+    $('rep-nota').textContent = (paisCierre ? 'Reparto de lo que deja ' + paisCierre + ': proveedor ' + t.pct_prov + '% de su utilidad · ' : 'Proveedores ' + t.pct_prov + '% de la utilidad de cada país · ') + (enCascada ? 'trabajadores ' + num.format(t.pct_trab) + '% de la utilidad · empresa ' + t.pct_emp + '% de lo que queda tras proveedores y nómina' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras la empresa' : '') : 'trabajadores ' + num.format(t.pct_trab) + '%, empresa ' + t.pct_emp + '%' + ' de la utilidad' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras proveedores y trabajadoras' : '')) + ' · el resto, ' + t.pct_s1 + '/' + t.pct_s2 + ' entre los socios.';
     const rep = $('reparto'); rep.replaceChildren(); rep.dataset.source = fuente;
     const base = Math.max(1, Math.abs(t.utilidad_total));
     const filaRep = (n, sub, valor, col, src, campo, claveR) => {
@@ -2908,8 +2910,8 @@
     };
     if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, (w.pct === null || w.pct === undefined ? '' : num.format(w.pct) + '% de la utilidad') + (w.fuera ? ' · no trabajó este periodo' : (w.desde ? ' desde el ' + fLarga(w.desde) : '') + (w.hasta ? ' hasta el ' + fLarga(w.hasta) : '') + (w.desde || w.hasta ? ' (' + cop.format(w.base || 0) + ')' : '')), w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago));
     else filaRep('Nómina trabajadores', num.format(t.pct_trab) + '% de la utilidad', t.nomina, '#C084FC', fuente, 'nomina', t.clave);
-    filaRep('Empresa (ahorro e inversión)', t.pct_emp + '% utilidad', t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
-    if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + '% después de proveedores y trabajadoras', t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
+    filaRep('Empresa (ahorro e inversión)', t.pct_emp + (enCascada ? '% de lo que queda tras proveedores y nómina' : '% utilidad'), t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
+    if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + (enCascada ? '% de lo que queda tras la empresa' : '% después de proveedores y trabajadoras'), t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
     dp(filaRep('Anthony Guiñan', t.pct_s1 + '% del resto', t.socio1, '#F5B800', fuente, 'socio1', t.clave), 'Anthony Guiñan', 'socio', t.socio1);
     dp(filaRep('Alejandra Acosta', t.pct_s2 + '% del resto', t.socio2, '#F5B800', fuente, 'socio2', t.clave), 'Alejandra Acosta', 'socio', t.socio2);
     // Base: valor fijo que se decide a mano (por ejemplo 500.000). Se guarda en Config!H2 y lo ven igual todos
@@ -3512,7 +3514,7 @@
       // El diezmo vive en la fila 7 de Config (la fila libre antes de «Equipo con acceso»)
       const Cf = dash.data('config'), fD = Cf.status === 'ok' ? Cf.data.find((r) => r.tipo === 'porcentaje' && /diezmo/i.test(r.parametro)) : null;
       if (fD) await escribir('update_values', { range: 'Config!B' + fD.fila + ':B' + fD.fila, values: [[diez]] });
-      else await escribir('update_values', { range: 'Config!A7:C7', values: [['Diezmo', diez, '% de la utilidad después de pagar proveedores y trabajadoras (principio bíblico). Se descuenta antes de repartir entre los socios']] });
+      else await escribir('update_values', { range: 'Config!A7:C7', values: [['Diezmo', diez, '% de lo que queda después de pagar proveedores, trabajadoras y el ahorro de la empresa (principio bíblico). Se descuenta antes de repartir entre los socios']] });
       ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2', 'c-diez'].forEach((id) => { delete $(id).dataset.sucio; });
       avisar('c-msg', 'Porcentajes guardados. El reparto ya los usa.', true);
       dash.refresh('config');
