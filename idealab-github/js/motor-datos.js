@@ -557,6 +557,8 @@
     params: () => ({ ...params }),
     setParams: (p) => { params = { ...params, ...p }; clearTimeout(window.dash._t); window.dash._t = setTimeout(cargarRango, 250); avisar(); },
     resetParams: () => { params = {}; avisar(); },
+    // Cambia en memoria una fuente que se acaba de guardar en la hoja (sin volver a traer todo del servidor) y recalcula
+    parchar: (id, fn) => { const s = crudo[id] || estado[id]; if (!s || s.status !== 'ok') return false; fijar(id, { ...s, data: fn(s.data.map((r) => ({ ...r }))) }); calcular(); return true; },
     refresh: (id) => { clearTimeout(window.dash._r); window.dash._r = setTimeout(rolActual() === 'creativos' || id === 'creativos' ? cargarCreativos : cargar, 150); },
     setLink: (n) => { try { history.replaceState(null, '', '#' + n); } catch (e) {} },
     colors: ['#F5B800', '#2DD4BF', '#60A5FA', '#FB7185', '#A3E635', '#C084FC', '#F97316', '#E8EDF7'],

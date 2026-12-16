@@ -3385,10 +3385,21 @@
               const ya = filasC.find((c) => sinTilde(c.rol) === sinTilde(f.pais));
               if (!ya && !nom) { provEdicion = null; dibujar(); return; }
               const fila = ya ? ya.fila : Math.max(1, ...filasC.map((c) => c.fila)) + 1;
-              await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
+              // Los títulos J1:K1 solo hace falta escribirlos la primera vez (si ya hay proveedores, ya están): una llamada menos al servidor
+              if (!filasC.length) await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
               await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? f.pais : '', nom]] }, ya ? antesFila('Config!J' + fila, ya.rol) : vacia('Config!J' + fila));
               avisar('prov-msg', nom ? f.pais + ': sus tarjetas y su comprobante saldrán a nombre de ' + nom + '.' : f.pais + ': nombre borrado.', true);
-              provEdicion = null; dash.refresh('config');
+              provEdicion = null;
+              // El nombre solo se muestra (tarjetas, comprobante, cuadre): no mueve cifras. Se pone en memoria igual a como lo
+              // leería la hoja, en vez de volver a traer todos los datos del servidor (casi un minuto).
+              const puesto = dash.parchar('config', (rows) => {
+                const otras = rows.filter((c) => !(c.tipo === 'proveedor' && c.fila === fila));
+                if (!nom) return otras;
+                const nueva = { tipo: 'proveedor', parametro: 'prov:' + f.pais, nombre: nom, valor: null, rol: f.pais, correo: '', nota: 'Config!J' + fila, fila, usuario_cr: '', huella_cr: '', apodo: '' };
+                const i = otras.findIndex((c) => c.tipo === 'proveedor' && c.fila > fila), j = i >= 0 ? i : (() => { let k = -1; otras.forEach((c, n) => { if (c.tipo === 'proveedor') k = n; }); return k >= 0 ? k + 1 : otras.findIndex((c) => c.tipo === 'cuadre' || c.tipo === 'adelanto' || c.tipo === 'base'); })();
+                otras.splice(j >= 0 ? j : otras.length, 0, nueva); return otras;
+              });
+              if (!puesto) dash.refresh('config');
             } catch (e) { avisar('prov-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar'; }
           });
           i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ok.click(); });
