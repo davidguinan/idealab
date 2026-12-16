@@ -658,9 +658,8 @@
   const evalAds = {}; // campana_id → { desde, hasta, estado: 'cargando'|'ok'|'error', filas, avisos, hora, msg }
   const tasaDel = (mon, fecha) => {
     if (!mon || mon === 'COP') return 1;
-    const T = dash.data('tasas_aj'); if (T.status !== 'ok') return null;
-    const t = T.data.filter((x) => x.fecha <= fecha && x[mon]).sort((a, b) => a.fecha.localeCompare(b.fecha)).pop() || T.data.filter((x) => x[mon]).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
-    return t ? t[mon] : null;
+    // La misma tasa única de Contabilidad para el periodo de esa fecha (no la del día)
+    return window.idealabTasaUnica ? window.idealabTasaUnica(mon, null, fecha) : null;
   };
   const inicioCampana = (campId) => { const D = dash.data('meta_dias'); const fs = D.status === 'ok' ? D.data.filter((r) => r.campana_id === campId && r.gasto > 0).map((r) => r.fecha).sort() : []; return fs[0] || null; };
   const correrEvalAds = async (f, desde, hasta) => {
@@ -2275,6 +2274,14 @@
     const desc = todos.filter(esDescuadre).reduce((s0, a) => s0 + (a.monto || 0), 0);
     return Math.round((ventasL - enviado - desc) * 100) / 100;
   }
+  // Tasa de un avance: la única de Contabilidad para ese cierre y país (no la que se escribía en cada avance)
+  function tasaAvance(periodo, pais, moneda, filasLP) {
+    if (!moneda || moneda === 'COP') return 1;
+    const r = (filasLP || []).find((x) => x.periodo === periodo && x.pais === pais);
+    if (r && r.tasa) return r.tasa;
+    const f = /^\d{4}-\d{2}-(M|Q1)$/.test(periodo) ? periodo.slice(0, 7) + '-01' : /^\d{4}-\d{2}-Q2$/.test(periodo) ? periodo.slice(0, 7) + '-16' : null;
+    return window.idealabTasaUnica ? window.idealabTasaUnica(moneda, pais, f) : null;
+  }
   function dibujarAvances(tots, filasLP, etq) {
     const A = dash.data('avances'), PA = dash.data('paises');
     const av = A.status === 'ok' ? A.data : [];
@@ -2295,7 +2302,7 @@
       if (!r && !todos.length) return;
       const mios = todos.filter((a) => !esDescuadre(a)), descs = todos.filter(esDescuadre);
       const mon = (r && r.moneda) || p.moneda || 'COP';
-      const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), enviadoCop = mios.reduce((s0, a) => s0 + (a.cop || 0), 0);
+      const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), tU = tasaAvance(avPer, p.pais, mon, filasLP), enviadoCop = Math.round(enviado * (tU || 0));
       const desc = Math.round(descs.reduce((s0, a) => s0 + (a.monto || 0), 0) * 100) / 100;
       // El descuadre es plata que el proveedor ya no tiene: sale de su cuenta y se le descuenta de la comisión
       const restante = Math.round((ventasL - enviado - desc) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), adP = r ? adlProv(r) : { cop: 0, local: 0 }, aEnviar = Math.round((restante - com + adP.local) * 100) / 100;
@@ -2325,7 +2332,7 @@
     // Tabla del periodo
     const VC = dash.data('ventas_cop'), monDe = Object.fromEntries(paisesL.map((p) => [p.pais, p.moneda]));
     const sobr = VC.status === 'ok' ? VC.data.filter((v) => v.sobrante && v.fecha >= tq.desde && v.fecha <= tq.hasta).map((v) => ({ id: 'SOB|' + v.hoja + '|' + v.fila, tipo: 'Sobrante', fecha: v.fecha, pais: v.pais, moneda: v.moneda || monDe[v.pais], monto: v.valor_local, tasa: v.tasa, cop: Math.round(v.valor_cop || 0), nota: 'En el Excel: ' + v.hoja, quien: '', hoja: v.hoja, fila: v.fila })) : [];
-    const filas = [...av.filter((a) => a.periodo === avPer).map((a) => ({ ...a, tipo: esDescuadre(a) ? 'Descuadre' : 'Avance', nota: notaSinMarca(a.nota) })), ...sobr].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const filas = [...av.filter((a) => a.periodo === avPer).map((a) => { const tU = tasaAvance(a.periodo, a.pais, a.moneda || monDe[a.pais], filasLP); return { ...a, tasa: tU, cop: tU ? Math.round((a.monto || 0) * tU) : 0, tipo: esDescuadre(a) ? 'Descuadre' : 'Avance', nota: notaSinMarca(a.nota) }; }), ...sobr].sort((a, b) => b.fecha.localeCompare(a.fecha));
     $('avances-vacio').hidden = filas.length > 0 || A.status !== 'ok';
     tabla($('t-avances'), [['fecha', 'Fecha'], ['tipo', 'Tipo'], ['pais', 'País'], ['monto', 'Monto', 'num'], ['tasa', 'Tasa', 'num'], ['cop', 'En pesos', 'num'], ['nota', 'Nota'], ['quien', 'Registró'], ['borrar', '']], filas, {
       key: 'id',
@@ -2355,15 +2362,16 @@
     const LP = dash.data('liquidacion_paises'); const r = LP.status === 'ok' ? LP.data.find((x) => x.pais === pais && x.periodo === per) || LP.data.filter((x) => x.pais === pais).pop() : null;
     const PA = dash.data('paises'); const p = PA.status === 'ok' ? PA.data.find((x) => x.pais === pais) : null;
     $('av-mon').textContent = '(' + (p ? p.moneda : 'moneda local') + ')';
-    if (p && p.moneda === 'COP') $('av-tasa').value = '1'; else if (r && r.tasa && !$('av-tasa').dataset.tocada) $('av-tasa').value = String(r.tasa).replace('.', ',');
+    // La tasa no se escribe aquí: es la única de Contabilidad para ese cierre y país
+    const tU = p ? tasaAvance(per, pais, p.moneda, LP.status === 'ok' ? LP.data : []) : null;
+    $('av-tasa').value = p && p.moneda === 'COP' ? '1' : tU ? String(tU).replace('.', ',') : '';
     avCalc();
   };
   $('av-periodo').addEventListener('change', (e) => { avPer = e.target.value; dibujar(); });
-  $('av-pais').addEventListener('change', () => { $('av-tasa').dataset.tocada = ''; avTasaSugerida(); });
+  $('av-pais').addEventListener('change', avTasaSugerida);
   $('av-fecha').addEventListener('change', () => { if ($('av-fecha').value) $('av-per').value = quincenaDe($('av-fecha').value); avTasaSugerida(); });
   $('av-per').addEventListener('change', avTasaSugerida);
   $('av-monto').addEventListener('input', avCalc);
-  $('av-tasa').addEventListener('input', () => { $('av-tasa').dataset.tocada = '1'; avCalc(); });
   // Tipo: avance (plata que llega), descuadre (plata que falta) o sobrante (plata de más sin venta, va al Excel)
   const avTipo = () => {
     const t = $('av-tipo').value;
@@ -2389,7 +2397,7 @@
       } catch (e) { avisar('av-msg', 'No se pudo guardar: ' + (e.message || e), false); }
       b.disabled = false; return;
     }
-    if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', 'Falta la fecha, el país, el monto, la tasa o el cierre.', false); return; }
+    if (!fecha || !pais || !monto || !tasa || !periodo) { avisar('av-msg', !tasa && fecha && pais && monto && periodo ? 'Falta la tasa de ' + pais + ' en Contabilidad: ponla allí (✏️ Cambiar tasa) y vuelve a registrar.' : 'Falta la fecha, el país, el monto o el cierre.', false); return; }
     const b = $('av-guardar'); b.disabled = true; avisar('av-msg', 'Guardando…', true);
     const notaT = $('av-nota').value.trim(), nota = tipo === 'descuadre' ? (MARCA_DESC + ' ' + notaT).trim() : notaT;
     try {
@@ -2404,7 +2412,8 @@
   // ---- Cuadre de caja: dónde está la plata hoy (bancos + cuentas de los proveedores) frente a lo que sale en el reparto ----
   // Se guarda en Config!M:Q (cuenta, monto, moneda, tasa, actualizado) para que los dos socios vean lo mismo.
   // Solo se guarda cuando tocas «Guardar» (mientras tanto queda un respaldo en este navegador por si se cierra).
-  // La tasa de cambio la pones tú una vez al año por moneda (filas «Tasa AAAA MON» en el mismo bloque).
+  // Proveedores: su saldo se pasa a pesos con la tasa única de Contabilidad (no se escribe aquí).
+  // Solo Global 66 en dólares usa la tasa del año (fila «Tasa AAAA USD» en el mismo bloque).
   const CQ_BANCOS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66'];
   const CQ_LS = 'idealab_cuadre_borrador';
   const CQ_MON_NOM = { CLP: 'Pesos chilenos', MXN: 'Pesos mexicanos', ARS: 'Pesos argentinos', VES: 'Bolívares', EUR: 'Euros', USD: 'Dólares', PEN: 'Soles' };
@@ -2451,7 +2460,8 @@
     // Proveedores: el saldo sale solo de Avances de proveedores («Queda en su cuenta» del cierre elegido)
     const monto = c.grupo === 'prov' ? c.auto || 0 : b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
     let tasa = 1, fuente = 'cop';
-    if (moneda !== 'COP') { const a = cqTasaAnual(moneda); if (a) { tasa = a; fuente = 'anual'; } else { tasa = G.tasa || c.tasaDef || 0; fuente = tasa ? 'cierre' : 'nada'; } }
+    if (c.grupo === 'prov' && moneda !== 'COP') { tasa = c.tasaDef || 0; fuente = tasa ? 'contabilidad' : 'nada'; }
+    else if (moneda !== 'COP') { const a = cqTasaAnual(moneda); if (a) { tasa = a; fuente = 'anual'; } else { tasa = G.tasa || c.tasaDef || 0; fuente = tasa ? 'cierre' : 'nada'; } }
     return { moneda, monto, tasa, fuente, cop: Math.round(monto * tasa) };
   }
   function cqFila(c, cont) {
@@ -2466,7 +2476,8 @@
     const cop = document.createElement('div'); cop.className = 'cq-cop';
     // Tasa del año de esta moneda, al lado de su saldo (una por moneda, sirve todo el año)
     const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa ' + cqAnio();
-    const ponerTasa = () => { const m = cqValor(c).moneda; if (m === 'COP') { tas.hidden = true; return; } tas.hidden = false; const k = cqClaveTasa(m); tas.title = 'Tasa ' + cqAnio() + ': pesos por 1 ' + m; tas.setAttribute('aria-label', tas.title); if (document.activeElement !== tas) tas.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(m)); };
+    if (c.grupo === 'prov') { tas.readOnly = true; tas.tabIndex = -1; tas.classList.add('cq-auto'); }
+    const ponerTasa = () => { const m = cqValor(c).moneda; if (m === 'COP') { tas.hidden = true; return; } if (c.grupo === 'prov') { tas.hidden = false; if (document.activeElement !== tas) tas.value = cqTasaTxt(cqValor(c).tasa); return; } tas.hidden = false; const k = cqClaveTasa(m); tas.title = 'Tasa ' + cqAnio() + ': pesos por 1 ' + m; tas.setAttribute('aria-label', tas.title); if (document.activeElement !== tas) tas.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(m)); };
     tas.addEventListener('input', () => { const k = cqClaveTasa(cqValor(c).moneda), g = cqGuardados()[k]; cqBorr[k] = { tasa: tas.value, base: (cqBorr[k] && cqBorr[k].base) || (g && g.nota) || '' }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
     const pintar = () => {
       ponerTasa();
@@ -2474,10 +2485,9 @@
       if (c.grupo === 'prov') {
         // Igual de limpio que las cuentas en pesos: nombre, moneda y en una línea saldo · tasa · pesos
         sm.textContent = (c.sub ? c.sub + ' · ' : '') + v.moneda; a.title = (c.sub ? c.nombre + ' · ' + c.sub + ' · ' : '') + (CQ_MON_NOM[v.moneda] || v.moneda);
-        if (document.activeElement !== tas && v.fuente === 'cierre') tas.value = cqTasaTxt(v.tasa);
+        tas.value = cqTasaTxt(v.tasa);
         tas.classList.toggle('cq-falta', v.fuente === 'nada');
-        tas.title = v.fuente === 'anual' ? 'Tasa ' + cqAnio() + ' (fija todo el año)' : v.fuente === 'cierre' ? 'Sin tasa ' + cqAnio() + ': usa la del día (' + cqTasaTxt(v.tasa) + ') y cambia cada día. Escríbela para dejarla fija.' : 'Falta la tasa ' + cqAnio();
-        tas.classList.toggle('cq-prov-dia', v.fuente === 'cierre');
+        tas.title = v.fuente === 'contabilidad' ? 'Tasa de Contabilidad para ' + c.nombre + ': la misma en todo el dashboard. Se cambia solo en el cierre del país (✏️ Cambiar tasa).' : 'Falta la tasa de ' + c.nombre + ' en Contabilidad';
         cop.textContent = cop_.format(v.cop); cop.hidden = false;
         return;
       }
@@ -3443,9 +3453,7 @@
     const quien = $('g-quien').value;
     const pagado = $('g-estado').value === 'Pagado', fpago = pagado ? $('g-fpago').value || HOY : '';
     if (pagado && fpago < fecha) { avisar('g-msg', 'La fecha de pago no puede ser antes de la fecha de la factura.', false); return; }
-    const usd = $('g-moneda').value === 'USD' ? Number($('g-usd').value) : 0, tasaU = Number($('g-tasa').value);
-    if ($('g-moneda').value === 'USD' && !(usd > 0 && tasaU > 0)) { avisar('g-msg', 'Pon el valor en dólares y la tasa del dólar.', false); return; }
-    const notaUsd = usd ? 'USD ' + dec.format(usd) + ' × ' + num.format(tasaU) : '';
+    const notaUsd = ''; // los gastos van siempre en pesos colombianos
     let filasG;
     const prodG = gProds.map((k) => ({ arte: 'Arte', peque: 'Devo', hilo: 'Hilo' }[k])).join('+');
     if (!prodG) { avisar('g-msg', 'Elige de qué producto es el gasto: Arte, Devo, Hilo o varios (se reparte en partes iguales).', false); return; }
@@ -3463,7 +3471,7 @@
     try {
       await escribir('append_values', { range: 'Gastos!A1:J1', values: filasG });
       avisar('g-msg', (pagado ? 'Pagada y guardada en «Pagos efectuados»: ' : 'Guardada en «Pendiente de pago»: ') + concepto + ' · ' + cop.format(valor) + ' · ' + 'de ' + prodG + ' · ' + (filasG.length > 1 ? filasG.map((f) => f[6] + ' ' + cop.format(f[3])).join(' · ') : 'cargado a ' + filasG[0][6]) + '.', true);
-      $('g-concepto').value = ''; $('g-valor').value = ''; $('g-usd').value = ''; gSel = []; gPct = {}; pintarRepartoGasto();
+      $('g-concepto').value = ''; $('g-valor').value = ''; gSel = []; gPct = {}; pintarRepartoGasto();
       dash.refresh('gastos');
     } catch (e) { avisar('g-msg', textoError(e), false); }
     ocupado(ev.target, false);
@@ -3474,28 +3482,6 @@
   // Estado del pago y moneda del formulario
   const syncPagoG = () => { const p = $('g-estado').value === 'Pagado'; $('g-fpago-l').hidden = !p; if (p && !$('g-fpago').value) $('g-fpago').value = HOY; };
   $('g-estado').addEventListener('change', syncPagoG); syncPagoG();
-  const calcUsd = () => { if ($('g-moneda').value !== 'USD') return; const u = Number($('g-usd').value), t = Number($('g-tasa').value); $('g-valor').value = u > 0 && t > 0 ? Math.round(u * t) : ''; pintarRepartoGasto(true); };
-  let tasaPedida = false;
-  const tasaUsdHoja = () => { const T = dash.data('tasas'); if (T.status !== 'ok') return null; for (let i = T.data.length - 1; i >= 0; i--) { const t = T.data[i]; if (t.USD > 0) return { tasa: t.USD, fecha: t.fecha }; } return null; };
-  const syncMoneda = () => {
-    const usd = $('g-moneda').value === 'USD';
-    document.querySelectorAll('.g-usd').forEach((l) => { l.hidden = !usd; });
-    $('g-valor').readOnly = usd; $('g-valor').title = usd ? 'Se calcula con los dólares y la tasa' : '';
-    if (usd && !$('g-tasa').value) {
-      // Primero la tasa USD de la pestaña Tasas (la misma para los dos socios); solo si la hoja no tiene USD, la de internet
-      const th = tasaUsdHoja();
-      if (th) { $('g-tasa').value = Math.round(th.tasa); $('g-tasa').title = 'Tasa del dólar de la pestaña Tasas (' + th.fecha + '): la misma para los dos socios. Puedes cambiarla si el banco te cobró otra.'; }
-      else if (!tasaPedida) {
-        tasaPedida = true;
-        fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((j) => { const t = j && j.rates && j.rates.COP; if (t && !$('g-tasa').dataset.sucio) { $('g-tasa').value = Math.round(t); $('g-tasa').title = 'Tasa de internet de hoy. Agrega una columna USD en la pestaña Tasas para que sea la misma para los dos.'; calcUsd(); } }).catch(() => {});
-        avisar('g-msg', 'La pestaña Tasas no tiene columna USD: se usa la tasa de internet de hoy. Revísala antes de guardar.', false);
-      }
-    }
-    calcUsd();
-  };
-  $('g-moneda').addEventListener('change', syncMoneda);
-  $('g-usd').addEventListener('input', calcUsd);
-  $('g-tasa').addEventListener('input', () => { $('g-tasa').dataset.sucio = '1'; calcUsd(); });
 
   // Porcentajes
   ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2', 'c-diez'].forEach((id) => $(id).addEventListener('input', () => { $(id).dataset.sucio = '1'; }));

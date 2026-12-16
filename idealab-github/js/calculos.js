@@ -315,9 +315,10 @@
 
   // --- Cálculos ---
   // Colchón de la tasa: cada tasa de la pestaña Tasas se puede usar un X % más baja, para no mostrar utilidad que no existe
-  // cuando el dinero se cambie a pesos. Por defecto 0 % (tasa real); se cambia con una fila «Colchón tasa» en la pestaña Config.
+  // cuando el dinero se cambie a pesos. Por defecto 2 % (decisión de dic 2026); se cambia con una fila «Colchón tasa» en la pestaña Config.
+  // Solo se resta a las tasas automáticas (pestaña Tasas); la tasa que se escribe a mano en Contabilidad se usa tal cual.
   // El servidor (resumen de ONY por WhatsApp y Meta_diario) usa exactamente el mismo valor (Calidad.gs → colchonTasa_).
-  const COLCHON_TASA_DEF = 0; // tasa real por defecto; la de cada país se puede poner a mano antes de guardar el cierre
+  const COLCHON_TASA_DEF = 2; // descuento conservador por defecto; la de cada país se puede poner a mano en Contabilidad
   const colchonTasa = () => {
     const C = window.dash.data('config');
     const f = C.status === 'ok' ? C.data.find((c) => c.tipo === 'porcentaje' && /tasa|colch/i.test(c.parametro)) : null;
@@ -327,7 +328,7 @@
   window.idealabColchonTasa = colchonTasa;
   dash.calc('tasas_aj', {
     title: 'Tasas con colchón',
-    description: 'La hoja Tasas con cada tasa rebajada por el colchón de seguridad (fila «Colchón tasa» de Config; por defecto 0 %). Las columnas <MONEDA>_real guardan la tasa original de la hoja.',
+    description: 'La hoja Tasas con cada tasa rebajada por el colchón de seguridad (fila «Colchón tasa» de Config; por defecto 2 %). Las columnas <MONEDA>_real guardan la tasa original de la hoja.',
     inputs: ['tasas'],
     fn: (tasas) => {
       const k = 1 - colchonTasa() / 100;
@@ -356,6 +357,15 @@
     const f = q.hasta < hoy ? q.hasta : hoy;
     const t = tasas.filter((x) => x.fecha <= f && x[moneda]).sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
     return t ? t[moneda] : null;
+  };
+  // La misma tasa única para cualquier pantalla (Evaluar anuncios, Avances, Cuadre de caja…): la de Contabilidad del periodo.
+  window.idealabTasaUnica = (moneda, pais, fecha) => {
+    if (!moneda || moneda === 'COP') return 1;
+    const T = window.dash.data('tasas_aj'), TC = window.dash.data('tasas_cierre');
+    if (T.status !== 'ok') return null;
+    if (!pais) { const PA = window.dash.data('paises'); const p = PA.status === 'ok' ? PA.data.find((x) => x.moneda === moneda) : null; pais = p ? p.pais : ''; }
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+    return tasaCierreDe(T.data, TC.status === 'ok' ? TC.data : [], moneda, pais, fecha || hoy);
   };
   dash.calc('ventas_cop', {
     title: 'Ventas en pesos colombianos',
@@ -781,7 +791,9 @@
           const tasaUsada = {};
           Object.values(porPais).forEach((x) => {
             const moneda = monedaDe[x.pais] || 'COP';
-            const fCierre = p.hasta < hoy ? p.hasta : hoy;
+            // Misma fecha que tasaCierreDe (hoy en Bogotá), para que Contabilidad y el resto usen exactamente la misma tasa
+            const hoyTasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+            const fCierre = p.hasta < hoyTasa ? p.hasta : hoyTasa;
             const manual = moneda !== 'COP' ? (tasas_cierre || []).find((t) => t.periodo === p.periodo && t.pais === x.pais) : null;
             const tasa_auto = tasaAl(moneda, fCierre), tasa_real = tasaAl(moneda, fCierre, true);
             const ventas_local = r2(x.ventas_local);

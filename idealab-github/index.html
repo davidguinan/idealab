@@ -391,7 +391,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <label><span id="av-fecha-t">Fecha de envío</span><input class="ag-in" type="date" id="av-fecha" min="2020-01-01" max="2099-12-31"></label>
           <label>País<select class="ag-sel" id="av-pais"></select></label>
           <label><span id="av-monto-t">Monto enviado</span> <span id="av-mon">(moneda local)</span><input class="ag-in" type="text" inputmode="decimal" id="av-monto" placeholder="ej. 8.000"></label>
-          <label class="av-solo-tasa">Tasa (COP por 1)<input class="ag-in" type="text" inputmode="decimal" id="av-tasa" placeholder="ej. 3,05"></label>
+          <label class="av-solo-tasa">Tasa de Contabilidad (COP por 1)<input class="ag-in" type="text" id="av-tasa" readonly tabindex="-1" title="La misma tasa de todo el dashboard. Se cambia solo en Contabilidad (✏️ Cambiar tasa)."></label>
           <label class="av-solo-tasa">Se volvió en pesos (COP)<input class="ag-in" type="text" id="av-cop" readonly tabindex="-1"></label>
           <label class="av-solo-tasa">Cuenta para el cierre de<select class="ag-sel" id="av-per"></select></label>
           <label class="av-nota">Nota (opcional)<input class="ag-in" id="av-nota" placeholder="Banco, referencia…"></label>
@@ -408,9 +408,6 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <label>Fecha<input class="ag-in" type="date" id="g-fecha" min="2020-01-01" max="2099-12-31"></label>
           <label>Concepto<input class="ag-in" id="g-concepto" placeholder="ManyChat, ChatGPT, bots…"></label>
           <label>Quién la paga<select class="ag-sel" id="g-quien"><option>Empresa</option><option>Anthony Guiñan</option><option>Alejandra Acosta</option></select></label>
-          <label>Moneda<select class="ag-sel" id="g-moneda"><option value="COP">Pesos (COP)</option><option value="USD">Dólares (USD)</option></select></label>
-          <label class="g-usd" hidden>Valor en dólares (USD)<input class="ag-in" type="number" id="g-usd" min="0" step="0.01"></label>
-          <label class="g-usd" hidden>Tasa (COP por 1 USD)<input class="ag-in" type="number" id="g-tasa" min="0" step="1"></label>
           <label>Valor en pesos (COP)<input class="ag-in" type="number" id="g-valor" min="0" step="1"></label>
           <div class="g-reparto"><span class="g-lb">Producto <em>(uno, varios o los tres; se reparte en partes iguales)</em></span><div class="ag-chips" id="g-producto"></div></div>
           <label>¿Se paga ya?<select class="ag-sel" id="g-estado"><option value="Pagado">Sí, ya se pagó</option><option value="Pendiente">No, queda pendiente de pago</option></select></label>
