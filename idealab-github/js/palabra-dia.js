@@ -72,7 +72,7 @@
     caja.hidden = false; requestAnimationFrame(() => caja.classList.add('on'));
     if (window.onyBot3D) window.onyBot3D.accion('saludar');
   };
-  const cerrar = () => { caja.classList.remove('on'); setTimeout(() => { caja.hidden = true; }, 250); LS.set('ony_palabra', hoy()); if (window.idealabOnyVida) window.idealabOnyVida.hablar('¡Amén! Que Dios bendiga tu día 🙏', 2600); };
+  const cerrar = () => { caja.classList.remove('on'); setTimeout(() => { caja.hidden = true; }, 250); LS.set('ony_palabra', hoy()); };
   document.getElementById('pl-amen').addEventListener('click', cerrar);
   caja.addEventListener('click', (e) => { if (e.target === caja) cerrar(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !caja.hidden) cerrar(); });

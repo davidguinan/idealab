@@ -22,6 +22,9 @@
       if (pd.length) { ul.appendChild(li('Posibles ventas registradas en ClicChat y en ZapData a la vez (se cuentan las dos):', 'rev-mal')); pd.slice(0, 15).forEach((x) => ul.appendChild(li('· ' + x.pais + ' ' + x.fecha + ' · ' + x.valor + ' ' + x.moneda + ' · ClicChat: ' + x.clicchat + ' · ZapData: ' + x.zapdata, 'rev-mal'))); }
       else ul.appendChild(li('✓ Sin ventas dobles entre ClicChat y ZapData.', 'rev-ok'));
     }
+    { const V = window.dash && dash.data('ventas'); const dud = V && V.status === 'ok' ? V.data.filter((v) => v.valor_dudoso) : [];
+      if (dud.length) { ul.appendChild(li('Ventas con un valor que se puede leer de dos formas (por ejemplo 45,000: en la hoja la coma es decimal, así que se cuenta como 45). Revísalas y escríbelas sin coma si son miles:', 'rev-mal')); dud.slice(0, 15).forEach((v) => ul.appendChild(li('· ' + v.hoja + ' fila ' + v.fila + ' · ' + v.fecha + ' · «' + v.valor_dudoso + '» se cuenta como ' + v.valor_local, 'rev-mal'))); }
+      else if (V && V.status === 'ok') ul.appendChild(li('✓ Ningún valor de venta se puede leer de dos formas.', 'rev-ok')); }
     const ee = window.idealabErroresCarga || [];
     if (ee.length) ee.forEach((m) => ul.appendChild(li('No se pudo leer: ' + m, 'rev-mal')));
   };

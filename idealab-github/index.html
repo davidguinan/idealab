@@ -74,6 +74,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <button type="button" data-v="paginas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg>Fan pages</button>
       <button type="button" data-v="numeros"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>Números</button>
       <button type="button" data-v="creativos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6M15 9h.01"/></svg>Creativos</button>
+      <button type="button" data-v="producto"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>Producto</button>
       <button type="button" data-v="contabilidad"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M21 7v5M21 7h-5"/></svg>Contabilidad</button>
       <button type="button" data-v="analitica" class="solo-socios"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-6"/><circle cx="7" cy="9" r="1.2"/><circle cx="12" cy="4.5" r="1.2"/><circle cx="17" cy="7" r="1.2"/></svg>Analítica</button>
       <button type="button" data-v="notas"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Mis notas</button>
@@ -584,13 +585,13 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       <div class="ag-grid2">
         <div class="ag-card">
           <h2>Porcentajes del reparto</h2>
-          <p class="ag-note">Cámbialos aquí y pulsa Guardar: el dashboard y los cierres automáticos usan estos valores.</p>
+          <p class="ag-note">Cámbialos aquí y pulsa Guardar: el dashboard y los cierres automáticos usan estos valores. El reparto va en cascada: cada proveedor cobra su % de la utilidad de su país; de lo que queda sale la nómina, luego la empresa, luego el diezmo, y el resto se divide entre los socios.</p>
           <div class="ag-scroll"><table class="ag-table" id="t-config" data-source="config" data-row-key="parametro"></table></div>
           <div class="ag-form">
             <label>Proveedores (% utilidad por país)<input class="ag-in" type="number" id="c-prov" min="0" max="100" step="0.5"></label>
-            <label id="c-trab-l">Trabajadoras (% utilidad total)<input class="ag-in" type="number" id="c-trab" min="0" max="100" step="0.5"></label>
-            <label>Empresa (% utilidad total)<input class="ag-in" type="number" id="c-emp" min="0" max="100" step="0.5"></label>
-            <label>Diezmo (% tras proveedores y trabajadoras)<input class="ag-in" type="number" id="c-diez" min="0" max="100" step="0.5"></label>
+            <label id="c-trab-l">Trabajadoras (% de lo que queda tras proveedores)<input class="ag-in" type="number" id="c-trab" min="0" max="100" step="0.5"></label>
+            <label>Empresa (% de lo que queda tras la nómina)<input class="ag-in" type="number" id="c-emp" min="0" max="100" step="0.5"></label>
+            <label>Diezmo (% de lo que queda tras la empresa)<input class="ag-in" type="number" id="c-diez" min="0" max="100" step="0.5"></label>
             <label>Anthony Guiñan (% del resto)<input class="ag-in" type="number" id="c-s1" min="0" max="100" step="0.5"></label>
             <label>Alejandra Acosta (% del resto)<input class="ag-in" type="number" id="c-s2" min="0" max="100" step="0.5"></label>
             <button type="button" class="ag-btn pri" id="c-guardar">Guardar porcentajes</button>
@@ -606,7 +607,7 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
       </div>
       <div class="ag-card" style="margin-top:14px">
         <h2>Trabajadores</h2>
-        <p class="ag-note" id="trab-nota">Cada trabajador cobra su % de la utilidad del periodo. La nómina total es la suma de esos %.</p>
+        <p class="ag-note" id="trab-nota">Cada trabajador cobra su % de lo que queda tras pagar a los proveedores. La nómina total es la suma de esos %.</p>
         <p class="ag-note">Si alguien <b>empieza a mitad de mes</b>, pon su fecha en «Empezó a trabajar»: ese mes cobra su mismo % pero solo de la utilidad desde ese día hasta el cierre. Desde el mes siguiente cobra el mes completo. Si <b>se retira</b>, pon su «Fecha de salida»: ese mes cobra solo hasta ese día y después ya no cobra.</p>
         <p class="ag-note">Si le pones <b>usuario y clave para Creativos</b>, esa persona puede entrar a la app y solo verá el área de Creativos; lo que suba queda a su nombre. Para quitarle el acceso, edítala y borra el usuario.</p>
         <div class="ag-scroll"><table class="ag-table" id="t-trab" data-source="config" data-row-key="parametro"></table></div>

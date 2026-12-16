@@ -59,6 +59,8 @@
     HOY = h; ponerMax();
     const k = $('r-rapido').value;
     if (k === 'custom') porDefecto(); else fijarRango(...rangoRapido(k));
+    // Día nuevo: también se traen otra vez las ventas, las tasas y el gasto de hoy
+    if (window.idealabRol === 'creativos') dash.refresh('creativos'); else FUENTES.forEach((id) => dash.refresh(id));
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarDia(); });
   window.addEventListener('focus', revisarDia);
@@ -84,7 +86,7 @@
     if (window.idealabRol === 'creativos' && v !== 'notas' && v !== 'producto') v = 'creativos';
     const cambia = vista !== v;
     vista = v; window.idealabVista = () => vista;
-    if (cambia) { window.scrollTo(0, 0); if (window.idealabOny) window.idealabOny.cerrar(); }
+    if (cambia) { window.scrollTo(0, 0); }
     if (window.idealabProducto) window.idealabProducto.vista(v);
     document.querySelectorAll('[data-vista]').forEach((s) => { s.hidden = s.dataset.vista !== v; });
     document.querySelectorAll('#nav button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -1879,7 +1881,6 @@
       }
       const acc = document.createElement('div'); acc.className = 'cr-acc';
       const bp = document.createElement('button'); bp.type = 'button'; bp.className = 'ag-btn'; bp.textContent = '+ País'; bp.title = 'Registrar en qué país se testeó'; bp.addEventListener('click', () => { crPaisForm = crPaisForm === c.codigo + '|nuevo' ? null : c.codigo + '|nuevo'; dibujar(); }); acc.appendChild(bp);
-      if (c.id && window.idealabOny) { const bo = document.createElement('button'); bo.type = 'button'; bo.className = 'ag-btn cr-ony'; bo.textContent = '✦ Analizar con ONY'; bo.title = 'ONY revisa gancho, público, dolor y solución, y propone una versión nueva'; bo.addEventListener('click', () => window.idealabOny.analizarCreativo(c)); acc.appendChild(bo); }
       const bn = document.createElement('button'); bn.type = 'button'; bn.className = 'ag-x'; bn.textContent = 'Nota'; bn.addEventListener('click', () => { crNotaEd = crNotaEd === c.codigo ? null : c.codigo; dibujar(); }); acc.appendChild(bn);
       if (c.id) { const dl = document.createElement('a'); dl.className = 'ag-x'; dl.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(c.id); dl.target = '_blank'; dl.rel = 'noopener'; dl.textContent = 'Descargar'; acc.appendChild(dl); }
       // Reemplazar: sube una versión mejorada con el mismo código y conserva el historial
@@ -3003,6 +3004,7 @@
         const auto = document.createElement('button'); auto.type = 'button'; auto.className = 'ag-btn'; auto.textContent = 'Usar automática'; auto.hidden = !r.tasa_manual;
         const msg = document.createElement('small'); msg.className = 'rc-tasa-msg';
         const prev = document.createElement('small'); prev.className = 'rc-tasa-msg';
+        const aviso = document.createElement('small'); aviso.className = 'rc-tasa-msg'; aviso.textContent = 'Escríbela ya con el colchón descontado: la tasa puesta a mano se usa tal cual y no se le resta el % otra vez.';
         const leer = () => { const n = Number(String(inp.value).trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null; };
         inp.addEventListener('input', () => { const n = leer(); prev.textContent = n ? 'Con ' + fTasa(n) + ': ventas ' + cop.format(Math.round(r.ventas_local * n)) + ' · a pagar ' + fLocal(Math.max(0, Math.round(((r.ventas_local - r.pauta_iva / n - (r.gastos || 0) / n) * r.pct_prov)) / 100), r.moneda) : ''; });
         const guardar = async (tasa) => {
@@ -3013,7 +3015,7 @@
         btn.addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); });
         ok.addEventListener('click', () => { const n = leer(); if (!n) { msg.textContent = 'Escribe una tasa válida, por ejemplo 3,05.'; return; } guardar(n); });
         auto.addEventListener('click', () => guardar(0));
-        form.append(inp, ok, auto, prev, msg); ed.append(btn, form); d.appendChild(ed);
+        form.append(inp, ok, auto, aviso, prev, msg); ed.append(btn, form); d.appendChild(ed);
         if (r.tasa_manual) lt.querySelector('.rc-v b').insertAdjacentText('beforeend', ' ✏️');
       }
       lineaDoble('− Gastos del país', cop.format(r.gastos || 0), fLocal(r.gastos_local || 0, r.moneda), 'gastos');
@@ -3145,7 +3147,7 @@
     else if (tg.completo) txtG.textContent = nomCierre + ' ya terminó. Revísalo (tasas, gastos, porcentajes) y guárdalo para dejarlo fijo.';
     else txtG.textContent = (tg.mensual ? 'Mes en curso' : 'Quincena en curso') + ': usa los porcentajes actuales de Configuración. ' + (tg.mensual ? 'El día 1 del mes siguiente revísalo y guárdalo.' : 'Cuando termine, revísala y guárdala.');
     lg.appendChild(txtG);
-    { const cz = window.idealabColchonTasa ? window.idealabColchonTasa() : 0; const sc = document.createElement('small'); sc.className = 'liq-colchon'; sc.textContent = ' Tasas: ' + (cz > 0 ? 'con colchón de ' + String(cz).replace('.', ',') + ' %' : 'reales, sin colchón') + ' (fila «Colchón tasa» de Config).'; lg.appendChild(sc); }
+    { const cz = window.idealabColchonTasa ? window.idealabColchonTasa() : 0; const sc = document.createElement('small'); sc.className = 'liq-colchon'; sc.textContent = ' Tasas: ' + (cz > 0 ? 'con colchón de ' + String(cz).replace('.', ',') + ' %' : 'reales, sin colchón') + ' (fila «Colchón tasa» de Config). Una tasa puesta a mano ya va con el colchón y se usa tal cual.'; lg.appendChild(sc); }
     // Un cierre guardado queda bloqueado (consultar quincenas pasadas nunca cambia sus montos) y solo se guarda desde «Global» → Global (todos los países).
     const esJuntosGlobal = prodEf === 'todos' && !paisCierre;
     if (esCierre && tg.completo && !tg.guardado && !esJuntosGlobal) {
@@ -3317,7 +3319,7 @@
     const trabs = C.data.filter((r) => r.tipo === 'trabajador');
     const suma = trabs.reduce((x, r) => x + (r.valor || 0), 0);
     $('trab-vacio').hidden = trabs.length > 0;
-    $('trab-nota').textContent = trabs.length ? 'Nómina total: ' + num.format(suma) + '% de la utilidad del periodo (suma de los % de cada trabajador).' : 'Cada trabajador cobra su % de la utilidad del periodo. La nómina total es la suma de esos %.';
+    $('trab-nota').textContent = trabs.length ? 'Nómina total: ' + num.format(suma) + '% de lo que queda tras pagar a los proveedores (suma de los % de cada trabajador).' : 'Cada trabajador cobra su % de lo que queda tras pagar a los proveedores. La nómina total es la suma de esos %.';
     tabla($('t-trab'), [['nombre', 'Trabajador'], ['valor', '% de pago', 'num'], ['desde', 'Empezó'], ['hasta', 'Salida'], ['nota', 'Nota'], ['creativos', 'Acceso a Creativos'], ['acciones', '']], trabs, {
       key: 'parametro',
       celda: (td, c, f) => {
@@ -3384,7 +3386,7 @@
     const val = (re, i) => { const f = re ? pcts.find((r) => re.test(r.parametro)) : pcts.filter((r) => /^socio/i.test(r.parametro))[i]; return f ? f.valor : null; };
     [['c-prov', val(/proveedor/i)], ['c-trab', trabs.length ? suma : val(/trabajador/i)], ['c-emp', val(/empresa/i)], ['c-diez', pcts.find((r) => /diezmo/i.test(r.parametro)) ? val(/diezmo/i) : 10], ['c-s1', val(null, 0)], ['c-s2', val(null, 1)]].forEach(([id, v]) => { const el = $(id); if (el !== document.activeElement && !el.dataset.sucio) el.value = v ?? ''; });
     $('c-trab').readOnly = trabs.length > 0;
-    $('c-trab-l').firstChild.textContent = trabs.length ? 'Trabajadores (suma de la lista de abajo)' : 'Trabajadoras (% utilidad total)';
+    $('c-trab-l').firstChild.textContent = trabs.length ? 'Trabajadores (suma de la lista de abajo)' : 'Trabajadoras (% de lo que queda tras proveedores)';
   }
 
   // ---------- Producto del gasto: uno, varios o los tres (se reparte en partes iguales entre los elegidos) ----------
