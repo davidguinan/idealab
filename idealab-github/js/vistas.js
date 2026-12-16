@@ -2553,6 +2553,11 @@
     const cruzado = provPais.reduce((x, c) => x + (c.bruta - c.neta), 0);
     const provNeto = Math.round((t.proveedores || 0) - cruzado);
     const adelantos = adlTotal(t.periodo);
+    // Adelantos de este cierre a cada persona: se descuentan de su propia línea del reparto
+    const adlDe = (pred) => adlLista().filter((a) => a.periodo === t.periodo && pred(a)).reduce((s0, a) => s0 + (a.valor || 0), 0);
+    let adlUsado = 0;
+    provPais.forEach((c) => { c.adel = adlDe((a) => adlClave(a.nombre, a.rol) === adlClave('', 'proveedor:' + c.pais)); adlUsado += c.adel; });
+    const provAdel = provPais.reduce((x, c) => x + c.adel, 0);
     cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
     $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Al tocar «Guardar» se mide el cuadre en ese momento y el resultado queda fijo (las ventas o la pauta que lleguen después no lo mueven) hasta que vuelvas a guardar. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
@@ -2563,8 +2568,8 @@
     {
       const r = document.createElement('div'); r.className = 'row cq-prov-tot'; r.tabIndex = 0; r.setAttribute('role', 'button');
       const a = document.createElement('div'); a.textContent = (cqProvAbierto ? '▾ ' : '▸ ') + 'Proveedores de cuentas';
-      const s = document.createElement('small'); s.textContent = 'Su comisión, ya con descuadres · toca para ver cada país'; a.appendChild(s);
-      const b = document.createElement('div'); b.className = 'v' + (cqCtx.provNeto < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(cqCtx.provNeto);
+      const s = document.createElement('small'); s.textContent = 'Su comisión, ya con descuadres' + (provAdel ? ' y adelantos' : '') + ' · toca para ver cada país'; a.appendChild(s);
+      const b = document.createElement('div'); b.className = 'v' + (cqCtx.provNeto - provAdel < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(cqCtx.provNeto - provAdel);
       r.append(a, b); r.setAttribute('aria-expanded', String(cqProvAbierto));
       const det = document.createElement('div'); det.className = 'cq-prov-det'; det.hidden = !cqProvAbierto;
       const fmtL = (m, v) => m + ' ' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(v);
@@ -2575,20 +2580,28 @@
         const sm = document.createElement('small');
         if (c.desc) sm.textContent = c.moneda !== 'COP' ? 'Comisión ' + fmtL(c.moneda, c.brutaLoc) + ' − descuadre ' + fmtL(c.moneda, c.descLoc) + ' = ' + fmtL(c.moneda, c.netaLoc) : 'Comisión ' + cop_.format(c.bruta) + ' − descuadre ' + cop_.format(c.desc);
         else sm.textContent = c.moneda !== 'COP' ? 'Comisión ' + fmtL(c.moneda, c.brutaLoc) : 'Comisión 10 %';
+        if (c.adel) sm.textContent += ' − adelanto ' + cop_.format(c.adel);
         n.appendChild(sm);
-        const v = document.createElement('div'); v.className = 'v' + (c.neta < 0 ? ' ag-neg' : ''); v.textContent = cop_.format(c.neta);
+        const v = document.createElement('div'); v.className = 'v' + (c.neta - c.adel < 0 ? ' ag-neg' : ''); v.textContent = cop_.format(c.neta - c.adel);
         f.append(n, v); det.appendChild(f);
       });
       const tg = () => { cqProvAbierto = !cqProvAbierto; det.hidden = !cqProvAbierto; r.setAttribute('aria-expanded', String(cqProvAbierto)); a.firstChild.textContent = (cqProvAbierto ? '▾ ' : '▸ ') + 'Proveedores de cuentas'; };
       r.addEventListener('click', tg); r.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tg(); } });
       esp.append(r, det);
     }
-    if (pagos.length) pagos.forEach((w) => lin(w.nombre, w.pago, 'Trabajador')); else lin('Nómina trabajadores', t.nomina);
+    const conAdl = (v, ad, sub) => [v - ad, (sub || '') + (ad ? (sub ? ' · ' : '') + 'menos adelanto ' + cop_.format(ad) : '')];
+    if (pagos.length) pagos.forEach((w) => { const ad = adlDe((a) => !/^proveedor|^socio$/i.test(a.rol || '') && sinTilde(a.nombre) === sinTilde(w.nombre)); adlUsado += ad; const [v, sb] = conAdl(w.pago, ad, 'Trabajador'); lin(w.nombre, v, sb); });
+    else lin('Nómina trabajadores', t.nomina);
     lin('Empresa (ahorro e inversión)', t.empresa);
     if (t.diezmo) lin('Diezmo', t.diezmo);
-    lin('Anthony Guiñan', t.socio1); lin('Alejandra Acosta', t.socio2);
+    {
+      const a2 = adlDe((a) => a.rol === 'socio' && /alejandra/i.test(a.nombre)), a1 = adlDe((a) => a.rol === 'socio' && !/alejandra/i.test(a.nombre)); adlUsado += a1 + a2;
+      const [v1, s1] = conAdl(t.socio1, a1), [v2, s2] = conAdl(t.socio2, a2);
+      lin('Anthony Guiñan', v1, s1); lin('Alejandra Acosta', v2, s2);
+    }
     lin('Base', base, 'Valor fijo del reparto');
-    if (adelantos) lin('Adelantos ya entregados', -adelantos, 'Ya salieron de las cuentas: se descuentan al cierre');
+    // Lo que no se pudo asignar a una línea (por ejemplo, alguien que ya no está en el reparto)
+    if (adelantos - adlUsado) lin('Otros adelantos entregados', -(adelantos - adlUsado), 'Ya salieron de las cuentas');
     const tot = document.createElement('div'); tot.className = 'cq-sub'; const t1 = document.createElement('span'); t1.textContent = 'Total que debería tener'; const t2 = document.createElement('span'); t2.textContent = cop_.format(cqCtx.esperado); tot.append(t1, t2); esp.appendChild(tot);
     // Las casillas solo se vuelven a armar si cambian las cuentas o lo guardado, y nunca mientras estás escribiendo en una
     const cs = cqCuentas(), G = cqGuardados();
