@@ -2220,7 +2220,9 @@
     const ganS1 = sumaDe(s1Dia), ganS2 = sumaDe(s2Dia);
     // % de cada socio para la meta: el del cierre más reciente del rango (Configuración de hoy si está en curso)
     const ultQ = quinc.filter((q) => q.periodo.slice(0, metaSel.length) === metaSel).sort((a, b) => a.desde.localeCompare(b.desde)).pop();
-    const pctS1 = ultQ && ultQ.pct_s1 ? ultQ.pct_s1 : 50, pctS2 = Math.round((100 - pctS1) * 10) / 10;
+    // Periodo en curso: el % de Configuración; periodo cerrado: lo que de verdad le tocó a cada uno en esos cierres
+    const dec1 = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
+    const pctS1 = !esActual && ganS1 + ganS2 > 0 ? Math.round((ganS1 / (ganS1 + ganS2)) * 1000) / 10 : ultQ && ultQ.pct_s1 ? ultQ.pct_s1 : 50, pctS2 = Math.round((100 - pctS1) * 10) / 10;
     // Lo que hace falta desde hoy (contando hoy) para llegar a la meta: una sola cifra por día para todo
     const hoyGan = sociosDia[HOY] || 0;
     const diasQuedan = esActual && metaModo === 'mes' ? nPasos - pasoHoy + 1 : 0;
@@ -2252,8 +2254,8 @@
         tarjeta('Meta de lo que queda de la semana', cop.format(Math.round(metaSem)), (faltaSem > 0 ? 'Llevamos ' + cop.format(Math.round(hoyGan)) + ' · faltan ' + cop.format(Math.round(faltaSem)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(hoyGan))) + ' · ' + fd(diasSem[0]) + ' al ' + fd(diasSem[diasSem.length - 1]), (hoyGan / metaSem) * 100);
       }
     }
-    tarjeta('Anthony', cop.format(Math.round(ganS1)), meta ? 'Su meta (' + num.format(pctS1) + ' %): ' + cop.format(Math.round((meta * pctS1) / 100)) : 'Lo que le toca hasta hoy');
-    tarjeta('Alejandra', cop.format(Math.round(ganS2)), meta ? 'Su meta (' + num.format(pctS2) + ' %): ' + cop.format(Math.round((meta * pctS2) / 100)) : 'Lo que le toca hasta hoy');
+    tarjeta('Anthony', cop.format(Math.round(ganS1)), meta ? 'Su meta (' + dec1.format(pctS1) + ' %): ' + cop.format(Math.round((meta * pctS1) / 100)) : 'Lo que le toca hasta hoy');
+    tarjeta('Alejandra', cop.format(Math.round(ganS2)), meta ? 'Su meta (' + dec1.format(pctS2) + ' %): ' + cop.format(Math.round((meta * pctS2) / 100)) : 'Lo que le toca hasta hoy');
     // Gráfica: gris = camino a la meta (de 0 a la meta), verde = lo que llevamos, verde claro = proyección
     caja.replaceChildren();
     const W = Math.max(caja.clientWidth, 300), H = 250, m = { t: 16, r: 70, b: 28, l: 64 };
