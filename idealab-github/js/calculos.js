@@ -319,6 +319,15 @@
   // Solo se resta a las tasas automáticas (pestaña Tasas); la tasa que se escribe a mano en Contabilidad se usa tal cual.
   // El servidor (resumen de ONY por WhatsApp y Meta_diario) usa exactamente el mismo valor (Calidad.gs → colchonTasa_).
   const COLCHON_TASA_DEF = 2; // descuento conservador por defecto; la de cada país se puede poner a mano en Contabilidad
+  // Campañas sin país (ventas por la página web): su pauta se reparte en partes iguales entre estos países.
+  // Regla de David (16 dic 2026): el gasto de TSL_ART_VD12 va un tercio a Chile, uno a Argentina y uno a Colombia.
+  const REPARTO_SIN_PAIS = [{ prefijo: 'tsl_', paises: ['Chile', 'Argentina', 'Colombia'] }];
+  // Devuelve [[país, fracción], …] para la pauta de una campaña; paisDe es el del prefijo de la pestaña Productos
+  const repartoPauta = (campana, paisDe) => {
+    const c = String(campana || '').toLowerCase();
+    const r = REPARTO_SIN_PAIS.find((x) => c.startsWith(x.prefijo));
+    return r ? r.paises.map((p) => [p, 1 / r.paises.length]) : [[paisDe(campana), 1]];
+  };
   const colchonTasa = () => {
     const C = window.dash.data('config');
     const f = C.status === 'ok' ? C.data.find((c) => c.tipo === 'porcentaje' && /tasa|colch/i.test(c.parametro)) : null;
@@ -424,18 +433,19 @@
       const g = {};
       const base = (clave, b) => (g[clave] = g[clave] || { clave, ...b, gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0, sin_atrib_n: 0, sin_atrib_cop: 0, sin_tasa_n: 0, v_loc: 0, v_otra_cop: 0 });
       const sumarLocal = (x, v) => { if (monedaDe[x.pais] && v.moneda === monedaDe[x.pais]) x.v_loc += v.valor_local; else x.v_otra_cop += v.valor_cop; };
-      const niveles = (ad, pais) => {
+      const niveles = (ad, pais, paisFila = pais) => {
         const a = anuncios[ad];
         const out = [base('total|todos', { nivel: 'total', pais: 'todos', nombre: 'Total' }), base('pais|' + pais, { nivel: 'pais', pais, nombre: pais })];
         if (a) {
-          out.push(base('campana|' + a.campana_id, { nivel: 'campana', pais, nombre: a.campana, campana_id: a.campana_id, cuenta: a.cuenta }));
-          out.push(base('anuncio|' + ad, { nivel: 'anuncio', pais, nombre: a.anuncio, campana_id: a.campana_id, campana: a.campana, conjunto: a.conjunto, conjunto_id: a.conjunto_id, cuenta: a.cuenta, ad_id: ad, estado_ad: a.estado, frecuencia: a.frecuencia }));
+          out.push(base('campana|' + a.campana_id, { nivel: 'campana', pais: paisFila, nombre: a.campana, campana_id: a.campana_id, cuenta: a.cuenta }));
+          out.push(base('anuncio|' + ad, { nivel: 'anuncio', pais: paisFila, nombre: a.anuncio, campana_id: a.campana_id, campana: a.campana, conjunto: a.conjunto, conjunto_id: a.conjunto_id, cuenta: a.cuenta, ad_id: ad, estado_ad: a.estado, frecuencia: a.frecuencia }));
         }
         return out;
       };
       base('total|todos', { nivel: 'total', pais: 'todos', nombre: 'Total' });
       paises.forEach((p) => base('pais|' + p.pais, { nivel: 'pais', pais: p.pais, nombre: p.pais }));
-      meta_rango.forEach((r) => niveles(r.ad_id, paisDe(r.campana)).forEach((x) => { x.gasto += r.gasto; x.conversaciones += r.conversaciones; }));
+      // Una campaña repartida (ver REPARTO_SIN_PAIS) suma su parte a cada país; su fila de campaña queda en «Otro» con el total
+      meta_rango.forEach((r) => { const rep = repartoPauta(r.campana, paisDe); rep.forEach(([p, f]) => niveles(r.ad_id, p, rep.length > 1 ? 'Otro' : p).forEach((x) => { x.gasto += r.gasto * f; x.conversaciones += r.conversaciones * f; })); });
       // Ventas sin tasa de cambio para su fecha: no se pueden pasar a pesos; se cuentan para avisarlo en pantalla
       ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && !v.valor_cop && !v.sobrante).forEach((v) => niveles(null, v.pais).forEach((x) => { x.sin_tasa_n += 1; }));
       ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => {
@@ -510,7 +520,7 @@
       };
       const fechas = meta_dias.map((r) => r.fecha).sort();
       const min = fechas[0], max = fechas[fechas.length - 1];
-      meta_dias.forEach((r) => { const p = paisDe(r.campana); todos(r.fecha, r.ad_id, p, 'gasto', r.gasto); todos(r.fecha, r.ad_id, p, 'conversaciones', r.conversaciones); });
+      meta_dias.forEach((r) => repartoPauta(r.campana, paisDe).forEach(([p, f]) => { todos(r.fecha, r.ad_id, p, 'gasto', r.gasto * f); todos(r.fecha, r.ad_id, p, 'conversaciones', r.conversaciones * f); }));
       ventas_cop.filter((v) => v.valor_cop && v.fecha >= min && v.fecha <= max).forEach((v) => {
         const a = adInfo[v.ad_id];
         const p = v.pais; // país = pestaña del Excel
@@ -788,7 +798,7 @@
           const porPais = {};
           paises.forEach((x) => { porPais[x.pais] = { pais: x.pais, gasto: 0, ventas_local: 0, ventas_n: 0, conversaciones: 0 }; });
           const pp = (k) => (porPais[k] = porPais[k] || { pais: k, gasto: 0, ventas_local: 0, ventas_n: 0, conversaciones: 0 });
-          meta_dias.filter((r) => enP(r.fecha)).forEach((r) => { const x = pp(paisDe(r.campana)); x.gasto += r.gasto; x.conversaciones += r.conversaciones; });
+          meta_dias.filter((r) => enP(r.fecha)).forEach((r) => repartoPauta(r.campana, paisDe).forEach(([k, f]) => { const x = pp(k); x.gasto += r.gasto * f; x.conversaciones += r.conversaciones * f; }));
           ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && enP(v.fecha)).forEach((v) => { const x = pp(v.pais); x.ventas_local += v.valor_local; if (v.sobrante) x.sobrante_local = (x.sobrante_local || 0) + v.valor_local; else x.ventas_n += 1; const q = quincenaDe(v.fecha).periodo; x.porQ = x.porQ || {}; x.porQ[q] = (x.porQ[q] || 0) + v.valor_local; });
           const gs = gastos.filter((g) => enP(g.fecha));
           const gastoPais = {};
@@ -845,7 +855,7 @@
             const en = (f) => f >= d0 && f <= d1;
             const loc = {}, gas = {}, gp = {};
             ventas_raw.filter((v) => v.fecha && v.valor_local > 0 && en(v.fecha)).forEach((v) => { loc[v.pais] = (loc[v.pais] || 0) + v.valor_local; });
-            meta_dias.filter((r) => en(r.fecha)).forEach((r) => { const k = paisDe(r.campana); gas[k] = (gas[k] || 0) + r.gasto; });
+            meta_dias.filter((r) => en(r.fecha)).forEach((r) => repartoPauta(r.campana, paisDe).forEach(([k, f]) => { gas[k] = (gas[k] || 0) + r.gasto * f; }));
             let general = 0;
             gastos.filter((g) => en(g.fecha)).forEach((g) => { if (g.pais === 'General' || !g.pais) general += g.valor; else gp[g.pais] = (gp[g.pais] || 0) + g.valor; });
             let u = 0;
