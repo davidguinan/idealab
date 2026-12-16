@@ -702,22 +702,22 @@ tr.g-sub td { font-size: 12.5px; color: var(--ag-muted); }
 /* ===== Menú lateral contraído: solo íconos palpitando; se abre al pasar el puntero y se cierra al quitarlo ===== */
 @media (min-width: 861px) {
   .ag { grid-template-columns: 76px minmax(0, 1fr); }
-  .ag-side { width: 76px; padding-left: 14px; padding-right: 14px; overflow-x: hidden; z-index: 60; background: var(--ag-bg); transition: width .22s var(--cds-ease-out), box-shadow .22s; }
+  .ag-side { width: 76px; padding-left: 14px; padding-right: 14px; overflow-x: hidden; z-index: 60; background: var(--ag-bg); transition: width .14s var(--cds-ease-out), box-shadow .14s; }
   .ag-side:hover, .ag-side:has(:focus-visible) { width: 236px; box-shadow: 14px 0 40px rgba(0,0,0,.45), 1px 0 0 rgba(var(--ag-acc-rgb),.25); }
   [data-tema="claro"] .ag-side:hover, [data-tema="claro"] .ag-side:has(:focus-visible) { box-shadow: 14px 0 34px rgba(15,23,42,.18); }
 
   /* Marca: solo el logo cuando está cerrado */
   .ag-brand { min-width: 208px; gap: 12px; }
-  .ag-brand img { width: 46px; height: 46px; transition: width .22s, height .22s, transform .25s; }
-  .ag-brand > div, .ag-brand .tema-btn, .ag-navt, .ag-session { opacity: 0; pointer-events: none; transition: opacity .15s; white-space: nowrap; }
+  .ag-brand img { width: 46px; height: 46px; transition: width .14s, height .14s, transform .25s; }
+  .ag-brand > div, .ag-brand .tema-btn, .ag-navt, .ag-session { opacity: 0; pointer-events: none; transition: opacity .1s; white-space: nowrap; }
   .ag-side:hover .ag-brand > div, .ag-side:hover .ag-brand .tema-btn, .ag-side:hover .ag-navt, .ag-side:hover .ag-session,
-  .ag-side:has(:focus-visible) .ag-brand > div, .ag-side:has(:focus-visible) .ag-brand .tema-btn, .ag-side:has(:focus-visible) .ag-navt, .ag-side:has(:focus-visible) .ag-session { opacity: 1; pointer-events: auto; transition-delay: .08s; }
+  .ag-side:has(:focus-visible) .ag-brand > div, .ag-side:has(:focus-visible) .ag-brand .tema-btn, .ag-side:has(:focus-visible) .ag-navt, .ag-side:has(:focus-visible) .ag-session { opacity: 1; pointer-events: auto; }
   .ag-session { width: 208px; min-width: 208px; white-space: normal; line-height: 1.5; overflow-wrap: anywhere; }
   .ag-session .ag-btn { white-space: normal; margin: 4px 0; }
 
   /* Botones: el ícono queda fijo en su sitio y el texto aparece al abrir */
   .ag-nav button { box-sizing: border-box; position: relative; width: 208px; padding-left: 15px; padding-right: 12px; gap: 14px; white-space: nowrap; color: transparent; transition: color .15s, background .2s, border-color .2s, box-shadow .2s; }
-  .ag-side:hover .ag-nav button, .ag-side:has(:focus-visible) .ag-nav button { color: var(--ag-fg); transition-delay: .06s; }
+  .ag-side:hover .ag-nav button, .ag-side:has(:focus-visible) .ag-nav button { color: var(--ag-fg); }
   .ag-side:not(:hover):not(:has(:focus-visible)) .ag-nav button:not([aria-current="page"]) { border-color: transparent; background: none; }
   .ag-side:not(:hover):not(:has(:focus-visible)) .ag-nav button { width: 48px; }
 

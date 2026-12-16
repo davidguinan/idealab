@@ -357,12 +357,13 @@
   const MENSUAL_DESDE = window.IDEALAB_MENSUAL_DESDE || '2026-12';
   const quincenaDe = (f) => { const m = f.slice(0, 7); if (m >= MENSUAL_DESDE) { const fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return { periodo: m + '-M', hasta: m + '-' + String(fin).padStart(2, '0') }; } return quincenaDeVieja(f); };
   const quincenaDeVieja = (f) => { const m = f.slice(0, 7), d = Number(f.slice(8, 10)); const fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate(); return d <= 15 ? { periodo: m + '-Q1', hasta: m + '-15' } : { periodo: m + '-Q2', hasta: m + '-' + String(fin).padStart(2, '0') }; };
+  const FMT_HOY_BOG = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }); // crearlo una sola vez (crearlo en cada venta era lo más lento)
   const tasaCierreDe = (tasas, tasas_cierre, moneda, pais, fecha) => {
     if (!moneda || moneda === 'COP') return 1;
     const q = quincenaDe(fecha);
     const manual = (tasas_cierre || []).find((t) => t.periodo === q.periodo && t.pais === pais && t.tasa);
     if (manual) return manual.tasa;
-    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+    const hoy = FMT_HOY_BOG.format(new Date());
     const f = q.hasta < hoy ? q.hasta : hoy;
     const t = tasas.filter((x) => x.fecha <= f && x[moneda]).sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
     return t ? t[moneda] : null;
@@ -381,9 +382,18 @@
     description: 'Cada venta convertida a COP con la tasa única del cierre de su periodo (quincena hasta nov 2026, mes desde dic 2026) y país (la puesta a mano en Tasas_cierre o la de Tasas al cierre), igual que en Contabilidad.',
     inputs: ['ventas', 'tasas_aj', 'tasas_cierre'],
     fn: (ventas, tasas, tasas_cierre) => {
+      // La tasa solo depende de moneda, país y periodo de cierre: se busca una vez por combinación y se reutiliza
+      // (antes se buscaba venta por venta; el resultado es exactamente el mismo)
+      const memo = new Map();
+      const tasaDe = (v) => {
+        if (!v.moneda || v.moneda === 'COP') return 1;
+        const k = v.moneda + '|' + v.pais + '|' + quincenaDe(v.fecha).periodo;
+        if (!memo.has(k)) memo.set(k, tasaCierreDe(tasas, tasas_cierre, v.moneda, v.pais, v.fecha));
+        return memo.get(k);
+      };
       // Ninguna venta se descarta en silencio: la que no tiene tasa para su fecha queda con valor_cop null y el Resumen la avisa
       return ventas.filter((v) => v.fecha && v.valor_local > 0).map((v) => {
-        const tasa = tasaCierreDe(tasas, tasas_cierre, v.moneda, v.pais, v.fecha);
+        const tasa = tasaDe(v);
         // Sin redondear venta por venta, para que la suma dé exacta igual que en Contabilidad (se redondea al mostrar)
         return { ...v, tasa, valor_cop: tasa ? Math.round(v.valor_local * tasa * 100) / 100 : null };
       });
