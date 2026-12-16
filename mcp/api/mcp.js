@@ -94,19 +94,30 @@ const HERRAMIENTAS = [
 
 function resumirVentas(r, detalle) {
   const tot = {}, dias = {};
+  // Misma regla del dashboard: una fila «Sobrante» suma plata pero no es venta (ni principal ni ORDER), y una fila en 0 no cuenta
+  const cuenta = (v) => !v.sobrante && Number(v.valor) > 0;
   (r.ventas || []).forEach((v) => {
     const k = [v.producto, v.pais, v.moneda].join(' | ');
-    tot[k] = tot[k] || { producto: v.producto, pais: v.pais, moneda: v.moneda, ventas: 0, principal: 0, order: 0, monto_local: 0, monto_order: 0 };
-    tot[k].ventas += 1; tot[k].monto_local += Number(v.valor) || 0;
+    tot[k] = tot[k] || { producto: v.producto, pais: v.pais, moneda: v.moneda, ventas: 0, principal: 0, order: 0, monto_local: 0, monto_order: 0, monto_sobrante: 0 };
+    tot[k].monto_local += Number(v.valor) || 0;
+    if (v.sobrante) { tot[k].monto_sobrante += Number(v.valor) || 0; return; }
+    if (!cuenta(v)) return;
+    tot[k].ventas += 1;
     if (v.ad_id) tot[k].principal += 1; else { tot[k].order += 1; tot[k].monto_order += Number(v.valor) || 0; }
     const d = (dias[v.fecha] = dias[v.fecha] || { fecha: v.fecha, ventas: 0 }); d.ventas += 1;
     const kp = String(v.producto || '').toLowerCase(); d[kp] = (d[kp] || 0) + 1;
   });
-  const sinAnuncio = (r.ventas || []).filter((v) => !v.ad_id).length;
-  const repetidas = (r.ventas || []).filter((v) => v.repetida).length;
-  const n = r.n || 0, pct = (x) => (n ? Math.round((x / n) * 1000) / 10 : 0);
+  const validas = (r.ventas || []).filter(cuenta);
+  const sinAnuncio = validas.filter((v) => !v.ad_id).length;
+  const repetidas = validas.filter((v) => v.repetida).length;
+  const sobrantes = (r.ventas || []).filter((v) => v.sobrante).length;
+  // Si el servidor recortó la lista (más ventas que filas enviadas), se usa su total y se avisa
+  const recortada = (r.n || 0) > (r.ventas || []).length;
+  const n = recortada ? (r.n || 0) - sobrantes : validas.length, pct = (x) => (n ? Math.round((x / n) * 1000) / 10 : 0);
   // ORDER = venta sin anuncio en el Excel (columna del anuncio vacía); principal = venta que vino de un anuncio
-  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, ventas_repetidas: repetidas, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, ventas_repetidas: repetidas, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100, monto_sobrante: Math.round(x.monto_sobrante * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  if (sobrantes) out.sobrantes = sobrantes + ' fila(s) «Sobrante»: su plata está en monto_local y monto_sobrante, pero no cuentan como venta ni como ORDER (igual que el dashboard).';
+  if (recortada) out.aviso_recorte = 'El servidor mandó ' + (r.ventas || []).length + ' de ' + r.n + ' filas: los totales por producto, país y día están incompletos; pide un rango más corto.';
   if (r.aviso) out.aviso = r.aviso;
   if (detalle) out.ventas = (r.ventas || []).slice(-500);
   return out;

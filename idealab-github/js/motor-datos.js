@@ -83,6 +83,8 @@
     return !!(c && String(c.cuenta_id || '') === CUENTA_PEQUE);
   };
   const prodCamp = (r, txt) => (esHiloTxt(txt) ? 'hilo' : esPeqTxt(txt) ? 'peque' : esCtaPeq(r) || esPeqViejoTxt(txt) ? 'viejo' : 'arte');
+  // La misma clasificación para cualquier pantalla (Creativos → Histórico, etc.): por nombre de campaña Y por cuenta
+  window.idealabProdCampana = (r) => prodCamp(r || {}, (r && r.campana) || '');
   const pctCompartidoPeque = () => {
     const C = crudo.config ? crudo.config.data : [];
     const f = (C || []).find((c) => c.tipo === 'porcentaje' && /compartid/i.test(c.parametro));
@@ -448,6 +450,7 @@
     try {
       const j = await pedir({ accion: 'datos', desde: p.desde || '', hasta: p.hasta || '' });
       ultimoRango = (p.desde || '') + '|' + (p.hasta || '');
+      window.idealabRangoActual = { desde: p.desde || HOY_APP(), hasta: p.hasta || HOY_APP() };
       cargarTodo(j);
       cargarVivo();
       mostrarAvisosDatos(j);
@@ -463,11 +466,14 @@
     }
     document.body.classList.remove('cargando');
   };
+  let pedidoRango = 0;
   const cargarRango = async () => {
     const p = params;
     const k = (p.desde || '') + '|' + (p.hasta || '');
     if (k === ultimoRango || !estado.meta_hoy) return;
     ultimoRango = k;
+    window.idealabRangoActual = { desde: p.desde, hasta: p.hasta };
+    const pedido = ++pedidoRango;
     ponerCargando(['meta_rango']);
     try {
       // Si el rango llega hasta hoy, el gasto de HOY se pide al mismo tiempo para Contabilidad: así el Resumen y el cierre
@@ -475,12 +481,14 @@
       const hoyR = HOY_APP();
       const conHoy = p.desde && p.hasta && p.desde <= hoyR && p.hasta >= hoyR;
       const [j, jh] = await Promise.all([pedir({ accion: 'rango', desde: p.desde, hasta: p.hasta }), conHoy ? pedir({ accion: 'rango', desde: hoyR, hasta: hoyR }).catch(() => null) : null]);
+      // Si mientras tanto se eligió otro rango, esta respuesta ya no sirve: no se muestra
+      if (pedido !== pedidoRango) return;
       try { renombrarCuentas(j.filas); if (jh) renombrarCuentas(jh.filas); } catch (e) { console.warn('nombres de cuentas', e); }
       fijar('meta_rango', { status: 'ok', data: filasMeta(j.filas).rows });
       if (jh && Array.isArray(jh.filas)) fijar('meta_hoy', { status: 'ok', data: filasMeta(jh.filas).rows });
       calcular();
     }
-    catch (e) { fijar('meta_rango', { status: 'error', data: [], message: String(e.message || e) }); calcular(); }
+    catch (e) { if (pedido !== pedidoRango) return; fijar('meta_rango', { status: 'error', data: [], message: String(e.message || e) }); calcular(); }
   };
 
   // ---- API "dash" que usa el dashboard

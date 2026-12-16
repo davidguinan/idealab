@@ -340,7 +340,7 @@
       if (el.dataset.k === 'ganancia') { el.classList.toggle('ag-pos', !!sel && sel.ganancia > 0); el.classList.toggle('ag-neg', !!sel && sel.ganancia < 0); }
     });
     // Ventas separadas: producto principal (con anuncio) y ORDER (sin anuncio)
-    $('k-ventas-s').textContent = okR && sel ? 'Principal ' + num.format(Math.max(0, (sel.ventas_total_n || 0) - (sel.sin_atrib_n || 0))) + ' · ORDER ' + num.format(sel.sin_atrib_n || 0) : 'número de ventas';
+    $('k-ventas-s').textContent = okR && sel ? 'Principal ' + num.format(Math.max(0, (sel.ventas_total_n || 0) - (sel.sin_atrib_n || 0))) + ' · ORDER ' + num.format(sel.sin_atrib_n || 0) + (sel.sin_tasa_n ? ' · ⚠ ' + num.format(sel.sin_tasa_n) + ' sin tasa de cambio (no suman)' : '') : 'número de ventas';
     // Facturación en moneda local y tasa usada (solo con un país elegido que no venda en COP)
     const kl = $('k-fact-local');
     const conLocal = okR && sel && sel.moneda && sel.moneda !== 'COP';
@@ -1612,12 +1612,14 @@
     // ---- Análisis del periodo: nombre de cada creativo con sus anuncios, pauta, ventas y ROAS (sin videos) ----
     // Dinero (pauta, ventas, facturación, ROAS) solo para los socios Anthony y Alejandra; el resto ve hasta los días pautados
     const sinPlata = !(window.idealabRol === 'socios' && /anthony|alejandra/i.test((window.idealabPersona && window.idealabPersona.nombre) || ''));
-    const normCod = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^V(?=\d)/, 'VD').replace(/^IM(?=\d)/, 'IMG');
-    const prodCamp = (c) => (/(^|[^A-Z0-9])HILO([^A-Z]|$)/i.test(c) ? 'hilo' : /(^|[^A-Z0-9])DEVO([^A-Z]|$)/i.test(c) ? 'peque' : /(^|[^A-Z0-9])PEQ(UE)?([^A-Z]|$)/i.test(c) ? 'viejo' : 'arte');
+    // Código del creativo: VD5, «VD 5», «VD_5», «VD5 - copia» o «VD05» son el mismo VD5 (antes se partían por el nombre completo)
+    const normCod = (t) => { const u = String(t || '').toUpperCase(); const m = u.match(/(?:^|[^A-Z])(VD|V|IMG|IM)[\s_.\-]*(\d+)/); if (m) return (m[1] === 'V' ? 'VD' : m[1] === 'IM' ? 'IMG' : m[1]) + Number(m[2]); return u.replace(/[^A-Z0-9]/g, ''); };
+    // Producto de la campaña con la misma regla del resto de la app (nombre y cuenta): el Peque anterior no se cuenta como Arte
+    const prodCamp = (ad) => (window.idealabProdCampana ? window.idealabProdCampana(ad) : 'arte');
     const VA = dash.data('vida_ads'), hayVida = VA.status === 'ok';
     const porCod = {};
     (hayVida ? VA.data : []).forEach((ad) => {
-      const pd = prodCamp(String(ad.campana || '')); if (pr !== 'todos' && pd !== pr) return;
+      const pd = prodCamp(ad); if (pd === 'viejo' || (pr !== 'todos' && pd !== pr)) return;
       const dd = (ad.serie || []).filter((x) => x.fecha >= desde && x.fecha <= hasta);
       const g = dd.reduce((t, x) => t + (x.gasto || 0), 0); if (!(g > 0)) return;
       const k = pd + '|' + normCod(ad.anuncio);
@@ -2065,7 +2067,13 @@
           try {
             if (f.tipo === 'factura') {
               // Pasa a Gastos (con su fecha de creación, para que siga en el mismo periodo de cierre) y la factura queda marcada
-              await escribir('append_values', { range: 'Gastos!A1:J1', values: [[f.creada || i1.value, f.concepto, '', f.valor, i2.value, 'Factura pagada' + (f.pagar_a ? ' a ' + f.pagar_a : '') + (f.nota ? ' · ' + f.nota : ''), 'General', 'Pagado', i1.value, 'Arte']] });
+              // Si un intento anterior ya pasó la factura a Gastos y falló al marcarla, no se vuelve a anotar (antes quedaba el gasto doble)
+              const huella = 'fac|' + f.fila + '|' + f.concepto + '|' + Math.round(f.valor || 0) + '|' + (f.creada || '');
+              const hechas = (() => { try { return JSON.parse(sessionStorage.getItem('idealab_fac_en_gastos') || '[]'); } catch (e) { return []; } })();
+              if (!hechas.includes(huella)) {
+                await escribir('append_values', { range: 'Gastos!A1:J1', values: [[f.creada || i1.value, f.concepto, '', f.valor, i2.value, 'Factura pagada' + (f.pagar_a ? ' a ' + f.pagar_a : '') + (f.nota ? ' · ' + f.nota : ''), 'General', 'Pagado', i1.value, 'Arte']] });
+                try { sessionStorage.setItem('idealab_fac_en_gastos', JSON.stringify([...hechas, huella].slice(-50))); } catch (e) {}
+              }
               await escribir('update_values', { range: 'Facturas!E' + f.fila + ':G' + f.fila, values: [['Pagado', i1.value, i2.value]] });
               dash.refresh('facturas');
             } else {
@@ -2883,7 +2891,13 @@
       const bar = document.createElement('div'); bar.className = 'bar'; const i = document.createElement('i'); i.style.width = Math.min(100, (Math.abs(valor) / base) * 100) + '%'; i.style.background = col; bar.appendChild(i);
       row.append(a, v, bar); rep.appendChild(row); return a;
     };
-    filaRep(paisCierre ? 'Proveedor de cuentas de ' + paisCierre : 'Proveedores de cuentas', t.pct_prov + '% utilidad ' + (paisCierre ? 'del país' : 'por país'), t.proveedores, '#60A5FA', fuente, 'proveedores', t.clave);
+    // Lo que de verdad se les paga: la misma comisión neta (ya con descuadres) del comprobante y del cuadre de caja
+    {
+      const filasProv = paisCierre ? [t] : filasLP.filter((r) => r.periodo === periodoSel);
+      const netaProv = filasProv.reduce((x, r) => x + (r.comision ? comisionNeta(r).cop || 0 : 0), 0);
+      const descProv = Math.round((t.proveedores || 0) - netaProv);
+      filaRep(paisCierre ? 'Proveedor de cuentas de ' + paisCierre : 'Proveedores de cuentas', t.pct_prov + '% utilidad ' + (paisCierre ? 'del país' : 'por país') + (descProv > 0 ? ' · se paga ' + cop.format(netaProv) + ' (descuadre −' + cop.format(descProv) + ')' : ''), t.proveedores, '#60A5FA', fuente, 'proveedores', t.clave);
+    }
     const pagos = paisCierre ? [] : L.data.filter((r) => r.nivel === 'trabajador' && r.periodo === periodoSel);
     const dp = (cel, nombre, rol, valor) => {
       if (paisCierre || !(valor > 0)) return;

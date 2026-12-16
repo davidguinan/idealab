@@ -372,8 +372,8 @@
     description: 'Cada venta convertida a COP con la tasa única del cierre de su periodo (quincena hasta nov 2026, mes desde dic 2026) y país (la puesta a mano en Tasas_cierre o la de Tasas al cierre), igual que en Contabilidad.',
     inputs: ['ventas', 'tasas_aj', 'tasas_cierre'],
     fn: (ventas, tasas, tasas_cierre) => {
-      const fechas = tasas.map((t) => t.fecha).sort();
-      return ventas.filter((v) => v.fecha && v.valor_local > 0 && v.fecha >= fechas[0]).map((v) => {
+      // Ninguna venta se descarta en silencio: la que no tiene tasa para su fecha queda con valor_cop null y el Resumen la avisa
+      return ventas.filter((v) => v.fecha && v.valor_local > 0).map((v) => {
         const tasa = tasaCierreDe(tasas, tasas_cierre, v.moneda, v.pais, v.fecha);
         // Sin redondear venta por venta, para que la suma dé exacta igual que en Contabilidad (se redondea al mostrar)
         return { ...v, tasa, valor_cop: tasa ? Math.round(v.valor_local * tasa * 100) / 100 : null };
@@ -409,8 +409,10 @@
       const fechasT = tasas.map((t) => t.fecha).sort();
       const tasaAl = (mon, f, campo) => { if (mon === 'COP') return 1; const d = fechasT.filter((x) => x <= f).reverse().find((x) => { const t = tasas.find((y) => y.fecha === x); return t && t[mon]; }); const t = d && tasas.find((y) => y.fecha === d); return t ? t[campo || mon] : null; };
       const REGLA = (roas, gasto) => (gasto < 20000 && (roas === null || roas < 1.8) ? 'Datos insuficientes' : roas >= 2 ? 'Escalar' : roas >= 1.8 ? 'Mantener' : roas >= 1 ? 'Bajar presupuesto' : 'Apagar');
-      if (!meta_rango.length) return [];
-      const desde = meta_rango[0].rango_desde, hasta = meta_rango[0].rango_hasta;
+      // El rango sale de Meta o, si en el rango no hubo gasto, del que está elegido en pantalla (las ventas se muestran igual)
+      const RA = window.idealabRangoActual || {};
+      const desde = (meta_rango[0] && meta_rango[0].rango_desde) || RA.desde, hasta = (meta_rango[0] && meta_rango[0].rango_hasta) || RA.hasta;
+      if (!desde || !hasta) return [];
       const ESTADOS = { ACTIVE: 'Activa', PAUSED: 'Pausada', CAMPAIGN_PAUSED: 'Pausada', ADSET_PAUSED: 'Pausada', ARCHIVED: 'Archivada', DELETED: 'Eliminada', DISAPPROVED: 'Rechazada', PENDING_REVIEW: 'En revisión', IN_PROCESS: 'En revisión', WITH_ISSUES: 'Con problemas' };
       const prefijos = paises.map((p) => [p.prefijo.toLowerCase(), p.pais]).sort((x, y) => y[0].length - x[0].length);
       const paisDe = (c) => (prefijos.find(([p]) => c.toLowerCase().startsWith(p)) || [null, 'Otro'])[1];
@@ -418,10 +420,9 @@
       const conjPorCamp = {};
       meta_conjuntos.forEach((j) => { if (j.estado === 'ACTIVE' && j.presupuesto) conjPorCamp[j.campana_id] = (conjPorCamp[j.campana_id] || 0) + j.presupuesto; });
       meta_rango = meta_rango.filter((r) => r.moneda === 'COP');
-      if (!meta_rango.length) return [];
       const anuncios = Object.fromEntries(meta_rango.map((r) => [r.ad_id, r]));
       const g = {};
-      const base = (clave, b) => (g[clave] = g[clave] || { clave, ...b, gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0, sin_atrib_n: 0, sin_atrib_cop: 0, v_loc: 0, v_otra_cop: 0 });
+      const base = (clave, b) => (g[clave] = g[clave] || { clave, ...b, gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0, sin_atrib_n: 0, sin_atrib_cop: 0, sin_tasa_n: 0, v_loc: 0, v_otra_cop: 0 });
       const sumarLocal = (x, v) => { if (monedaDe[x.pais] && v.moneda === monedaDe[x.pais]) x.v_loc += v.valor_local; else x.v_otra_cop += v.valor_cop; };
       const niveles = (ad, pais) => {
         const a = anuncios[ad];
@@ -435,10 +436,15 @@
       base('total|todos', { nivel: 'total', pais: 'todos', nombre: 'Total' });
       paises.forEach((p) => base('pais|' + p.pais, { nivel: 'pais', pais: p.pais, nombre: p.pais }));
       meta_rango.forEach((r) => niveles(r.ad_id, paisDe(r.campana)).forEach((x) => { x.gasto += r.gasto; x.conversaciones += r.conversaciones; }));
+      // Ventas sin tasa de cambio para su fecha: no se pueden pasar a pesos; se cuentan para avisarlo en pantalla
+      ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && !v.valor_cop && !v.sobrante).forEach((v) => niveles(null, v.pais).forEach((x) => { x.sin_tasa_n += 1; }));
       ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => {
         const a = anuncios[v.ad_id];
         // El país de la venta es SIEMPRE la pestaña del Excel donde está (igual que el cierre); el anuncio solo dice de qué campaña vino
         if (a) niveles(v.ad_id, v.pais).forEach((x) => { x.ventas_n += 1; x.ventas_cop += v.valor_cop; sumarLocal(x, v); });
+        // ORDER es solo la venta SIN anuncio (igual que el servidor y los agentes). Una venta con anuncio que no gastó en el rango
+        // sigue siendo del producto principal: suma al total y al país, aunque no tenga campaña en esta tabla.
+        else if (v.ad_id && !v.sobrante) niveles(null, v.pais).forEach((x) => { x.ventas_n += 1; x.ventas_cop += v.valor_cop; sumarLocal(x, v); });
         else niveles(null, v.pais).forEach((x) => { if (!v.sobrante) x.sin_atrib_n += 1; x.sin_atrib_cop += v.valor_cop; sumarLocal(x, v); });
       });
       const filasR = Object.values(g).map((x) => {
@@ -469,7 +475,7 @@
           ganancia: Math.round(ventas - x.gasto * IVA), roas,
           margen: ventas > 0 ? Math.round(((ventas - x.gasto * IVA) / ventas) * 1000) / 10 : null,
           pct_conv: x.conversaciones > 0 ? Math.round((x.ventas_n / x.conversaciones) * 1000) / 10 : null,
-          costo_conv: x.conversaciones > 0 ? Math.round(x.gasto / x.conversaciones) : null,
+          costo_conv: x.conversaciones > 0 ? Math.round((x.gasto * IVA) / x.conversaciones) : null, // con IVA, como se paga la pauta
           costo_compra: n > 0 ? Math.round((x.gasto * IVA) / n) : null,
           recomendacion: x.nivel === 'campana' || x.nivel === 'anuncio' ? REGLA(roas, x.gasto) : null,
         };
@@ -886,7 +892,15 @@
           { const dz = String(c.detalle_gastos || '').split('Nómina:')[0].match(/Diezmo \(([\d.,]+)%\):\s*\$\s*([\d.,]+)/); t.pct_diezmo = dz ? leerValor(dz[1]) : 0; t.diezmo = dz ? leerValor(dz[2]) : 0; }
           // pagos a trabajadores guardados en el detalle («Nómina: Nombre $x; …»)
           const m = String(c.detalle_gastos || '').split('Nómina:')[1];
-          if (m) { for (let i = pagos.length - 1; i >= 0; i--) if (pagos[i].periodo === c.id) pagos.splice(i, 1); m.split(';').forEach((z) => { const mm = z.trim().match(/^(.+?)\s*\$\s*([\d.,]+)$/); if (mm) pagos.push({ nivel: 'trabajador', clave: c.id + '|trab|' + mm[1].trim(), periodo: c.id, nombre: mm[1].trim(), pct: null, pago: leerValor(mm[2]) }); }); const mios = pagos.filter((x) => x.periodo === c.id); mios.forEach((x) => { x.pct = c.pct_trab && mios.length ? Math.round((c.pct_trab / mios.length) * 100) / 100 : null; }); }
+          if (m) {
+            // El % de cada persona es el suyo (Natalia 10 %, BODA 15 %…), no el promedio de la nómina
+            const pctPrev = {}; pagos.filter((x) => x.periodo === c.id && x.pct !== null && x.pct !== undefined).forEach((x) => { pctPrev[String(x.nombre).trim().toLowerCase()] = x.pct; });
+            const pctCfg = (n) => { const w = (listaTrab || []).find((x) => String(x.nombre || '').trim().toLowerCase() === n); return w && Number.isFinite(w.valor) ? w.valor : null; };
+            for (let i = pagos.length - 1; i >= 0; i--) if (pagos[i].periodo === c.id) pagos.splice(i, 1);
+            m.split(';').forEach((z) => { const mm = z.trim().match(/^(.+?)\s*\$\s*([\d.,]+)$/); if (mm) pagos.push({ nivel: 'trabajador', clave: c.id + '|trab|' + mm[1].trim(), periodo: c.id, nombre: mm[1].trim(), pct: null, pago: leerValor(mm[2]) }); });
+            const mios = pagos.filter((x) => x.periodo === c.id);
+            mios.forEach((x) => { const n = String(x.nombre).trim().toLowerCase(); x.pct = pctPrev[n] !== undefined ? pctPrev[n] : pctCfg(n) !== null ? pctCfg(n) : c.pct_trab && mios.length ? Math.round((c.pct_trab / mios.length) * 100) / 100 : null; });
+          }
         });
         (cierres_paises || []).forEach((c) => {
           const r = pai.find((x) => x.periodo === c.id && x.pais === c.pais); if (!r) return;
