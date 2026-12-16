@@ -527,6 +527,7 @@
   // ---- escrituras: el dashboard usa "Google Sheets"; aquí van al servidor
   window.claude = {
     use: async (nombre) => (nombre !== 'mcp' ? null : {
+      esServidor: true, // el servidor entiende «antes» (comprobación previa de la fila)
       callTool: async (server, tool, input) => {
         if (server !== 'Google Sheets') { const e = new Error('No disponible en la app'); e.code = 'not_in_manifest'; throw e; }
         const { spreadsheetId, ...resto } = input || {};

@@ -992,6 +992,7 @@
   const fpGuardadas = {};
   // Pone el título «Producto» en la columna nueva de la hoja (una sola vez por sesión)
   const titulosPuestos = {};
+  const fpAntes = (f) => (f.asig_por_id ? antesFila('Fan_pages!A' + f.fila_asig, f.page_id) : antesFila('Fan_pages!B' + f.fila_asig, f.pagina));
   const ponerTitulo = async (celda, texto) => { if (titulosPuestos[celda]) return; await escribir('update_values', { range: celda, values: [[texto || 'Producto']] }); titulosPuestos[celda] = true; };
   const valProd = (pr) => ({ arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[pr] || 'Arte');
   let fpFiltro = 'si', mcFiltro = 'act';
@@ -1032,7 +1033,7 @@
           try {
             if (!titulosPuestos['Fan_pages!F1:G1']) { await escribir('update_values', { range: 'Fan_pages!F1:G1', values: [['Pixel ID', 'Pixel']] }); titulosPuestos['Fan_pages!F1:G1'] = true; }
             const idTxt = id ? "'" + id : ''; // como texto: Sheets redondea números de más de 15 dígitos
-            if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!F' + f.fila_asig + ':G' + f.fila_asig, values: [[idTxt, nom]] });
+            if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!F' + f.fila_asig + ':G' + f.fila_asig, values: [[idTxt, nom]] }, fpAntes(f));
             else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:G1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || '', idTxt, nom]] }); }
             const otra = id && usos[id] ? usos[id].filter((n) => n !== f.pagina) : [];
             avisar('px-msg', id ? 'Pixel de ' + f.pagina + ' guardado.' + (otra.length ? ' Ojo: ese pixel también está en ' + otra.join(', ') + '.' : '') : f.pagina + ' quedó sin pixel.', !otra.length);
@@ -1064,7 +1065,7 @@
               try {
                 if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('fp-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); se.disabled = false; return; }
                 await ponerTitulo('Fan_pages!E1');
-                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!E' + f.fila_asig, values: [[se.value]] });
+                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!E' + f.fila_asig, values: [[se.value]] }, fpAntes(f));
                 else { fpGuardadas[f.page_id] = true; await escribir('append_values', { range: 'Fan_pages!A1:E1', values: [[f.page_id, f.pagina, f.pais_asignado || '', '', se.value]] }); }
                 avisar('fp-msg', f.pagina + (se.value ? ' quedó para ' + (se.value === 'Ambos' ? 'todos los productos' : se.value) + '.' : ' quedó sin producto elegido.'), true);
                 dash.refresh('fan_pages');
@@ -1083,7 +1084,7 @@
                 const fila = [f.page_id, f.pagina, se.value, '', { arte: 'Arte', peque: 'Devo', hilo: 'Hilo', ambos: 'Ambos' }[f.producto_asig] || ''];
                 if (!f.fila_asig && fpGuardadas[f.page_id]) { avisar('fp-msg', 'Un momento: todavía se está guardando ' + f.pagina + '.', false); se.disabled = false; return; }
                 if (!f.fila_asig) fpGuardadas[f.page_id] = true;
-                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!A' + f.fila_asig + ':C' + f.fila_asig, values: [fila.slice(0, 3)] });
+                if (f.fila_asig) await escribir('update_values', { range: 'Fan_pages!A' + f.fila_asig + ':C' + f.fila_asig, values: [fila.slice(0, 3)] }, fpAntes(f));
                 else await escribir('append_values', { range: 'Fan_pages!A1:E1', values: [fila] });
                 avisar('fp-msg', f.pagina + (se.value ? ' quedó dedicada a ' + se.value + '.' : ' quedó sin país asignado.'), true);
                 dash.refresh('fan_pages');
@@ -1112,7 +1113,7 @@
           const antes = valProd(window.idealabProducto.prodNum(f)); se.value = antes;
           se.addEventListener('change', async () => {
             se.disabled = true;
-            try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'todos los productos' : se.value) + '.', true); dash.refresh('numeros'); }
+            try { await ponerTitulo('Numeros!K1'); await escribir('update_values', { range: 'Numeros!K' + f.fila, values: [[se.value]] }, antesFila('Numeros!A' + f.fila, f.codigo)); avisar('n-msg', f.codigo + ' quedó para ' + (se.value === 'Ambos' ? 'todos los productos' : se.value) + '.', true); dash.refresh('numeros'); }
             catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
             se.disabled = false;
           });
@@ -1124,7 +1125,7 @@
           const antes = se.value;
           se.addEventListener('change', async () => {
             se.disabled = true;
-            try { await ponerTitulo('Numeros!L1', 'Operador'); await escribir('update_values', { range: 'Numeros!L' + f.fila, values: [[se.value]] }); avisar('n-msg', f.codigo + (se.value ? ' quedó con operador ' + se.value + '.' : ' quedó sin operador.'), true); dash.refresh('numeros'); }
+            try { await ponerTitulo('Numeros!L1', 'Operador'); await escribir('update_values', { range: 'Numeros!L' + f.fila, values: [[se.value]] }, antesFila('Numeros!A' + f.fila, f.codigo)); avisar('n-msg', f.codigo + (se.value ? ' quedó con operador ' + se.value + '.' : ' quedó sin operador.'), true); dash.refresh('numeros'); }
             catch (e) { avisar('n-msg', textoError(e), false); se.value = antes; }
             se.disabled = false;
           });
@@ -1193,11 +1194,11 @@
     N.data.forEach((n) => {
       const l = new Set(n.campanas_asig || []), tenia = l.has(id);
       if (n.codigo === codigo) l.add(id); else l.delete(id);
-      if (tenia !== l.has(id)) cambios.push({ fila: n.fila, v: [...l].join(', ') });
+      if (tenia !== l.has(id)) cambios.push({ fila: n.fila, v: [...l].join(', '), codigo: n.codigo });
     });
     se.disabled = true; avisar('mc-msg', 'Guardando…', true);
     try {
-      for (const c of cambios) await escribir('update_values', { range: 'Numeros!J' + c.fila, values: [[c.v]] });
+      for (const c of cambios) await escribir('update_values', { range: 'Numeros!J' + c.fila, values: [[c.v]] }, antesFila('Numeros!A' + c.fila, c.codigo));
       avisar('mc-msg', codigo ? f.campana + ' cuenta ahora para ' + codigo + '.' : f.campana + ' quedó sin número.', true);
       dash.refresh('numeros');
     } catch (e) { avisar('mc-msg', textoError(e), false); }
@@ -2044,8 +2045,8 @@
             if (del.dataset.seguro !== '1') { del.dataset.seguro = '1'; del.textContent = '¿Seguro?'; del.style.color = 'var(--ag-bad)'; setTimeout(() => { del.dataset.seguro = ''; del.textContent = 'Eliminar'; del.style.color = ''; }, 4000); return; }
             del.disabled = true;
             try {
-              if (f.tipo === 'factura') await escribir('batch_clear_values', { ranges: ['Facturas!A' + f.fila + ':I' + f.fila] });
-              else await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) });
+              if (f.tipo === 'factura') await escribir('batch_clear_values', { ranges: ['Facturas!A' + f.fila + ':I' + f.fila] }, antesFila('Facturas!B' + f.fila, f.concepto));
+              else await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) }, f.filas.map((n) => antesFila('Gastos!B' + n, f.concepto)));
               avisar('fa-msg', 'Eliminada: ' + f.concepto + '.', true); dash.refresh(f.tipo === 'factura' ? 'facturas' : 'gastos');
             } catch (e) { avisar('fa-msg', textoError(e), false); del.disabled = false; }
           });
@@ -2075,10 +2076,10 @@
                 await escribir('append_values', { range: 'Gastos!A1:J1', values: [[f.creada || i1.value, f.concepto, '', f.valor, i2.value, 'Factura pagada' + (f.pagar_a ? ' a ' + f.pagar_a : '') + (f.nota ? ' · ' + f.nota : ''), 'General', 'Pagado', i1.value, 'Arte']] });
                 try { sessionStorage.setItem('idealab_fac_en_gastos', JSON.stringify([...hechas, huella].slice(-50))); } catch (e) {}
               }
-              await escribir('update_values', { range: 'Facturas!E' + f.fila + ':G' + f.fila, values: [['Pagado', i1.value, i2.value]] });
+              await escribir('update_values', { range: 'Facturas!E' + f.fila + ':G' + f.fila, values: [['Pagado', i1.value, i2.value]] }, antesFila('Facturas!B' + f.fila, f.concepto));
               dash.refresh('facturas');
             } else {
-              for (const n of f.filas) await escribir('update_values', { range: 'Gastos!H' + n + ':I' + n, values: [['Pagado', i1.value]] });
+              for (const n of f.filas) await escribir('update_values', { range: 'Gastos!H' + n + ':I' + n, values: [['Pagado', i1.value]] }, antesFila('Gastos!B' + n, f.concepto));
             }
             avisar('fa-msg', 'Pagada: ' + f.concepto + ' · ' + cop.format(f.valor || 0) + ' el ' + fLarga(i1.value) + '. Ya está en «Pagos efectuados».', true);
             fPagando = null; dash.refresh('gastos');
@@ -2665,19 +2666,19 @@
       const mt = /^Tasa (\d{4}) (\w+)$/.exec(k);
       if (mt) { const ta = cqNum(cqBorr[k].tasa); fila = [k, txt(ta), mt[2], txt(ta), ahora]; }
       else { const c = cs.find((x) => x.clave === k); if (!c || c.grupo === 'prov') { delete cqBorr[k]; return; } const v = cqValor(c); fila = [k, txt(v.monto), v.moneda, v.moneda === 'COP' ? txt(1) : txt(v.tasa || 0), ahora]; }
-      const n = G[k] && G[k].fila ? G[k].fila : sig++;
-      cambios.push({ k, n, fila });
+      const ya = !!(G[k] && G[k].fila), n = ya ? G[k].fila : sig++;
+      cambios.push({ k, n, fila, ya });
     });
     // La foto del momento (lo que tengo y lo que debería tener) para que el faltante quede fijo
     if (window.idealabVivoListo) {
       const md = cqMedir();
-      cambios.push({ k: CQ_FOTO, n: G[CQ_FOTO] && G[CQ_FOTO].fila ? G[CQ_FOTO].fila : sig++, fila: [CQ_FOTO, txt(cqCtx.esperado), cqCtx.t.periodo + '|' + Math.round(md.bancos), txt(md.tengo), ahora] });
+      cambios.push({ k: CQ_FOTO, ya: !!(G[CQ_FOTO] && G[CQ_FOTO].fila), n: G[CQ_FOTO] && G[CQ_FOTO].fila ? G[CQ_FOTO].fila : sig++, fila: [CQ_FOTO, txt(cqCtx.esperado), cqCtx.t.periodo + '|' + Math.round(md.bancos), txt(md.tengo), ahora] });
     } else if (!solo) { avisar('cq-msg', 'Espera a que cargue la pauta real de Meta para medir el cuadre y vuelve a tocar «Guardar».', false); if (!cambios.length) return; }
     if (!cambios.length) { $('cq-act').textContent = cqTextoAct(); return; }
     const foto = JSON.stringify(cqBorr);
     cqGuardando = true; b.disabled = true; $('cq-act').textContent = 'Guardando…'; if (!solo) avisar('cq-msg', 'Guardando…', true);
     try {
-      for (const ch of cambios) await escribir('update_values', { range: 'Config!M' + ch.n + ':Q' + ch.n, values: [ch.fila] });
+      for (const ch of cambios) await escribir('update_values', { range: 'Config!M' + ch.n + ':Q' + ch.n, values: [ch.fila] }, ch.ya ? antesFila('Config!M' + ch.n, ch.k) : vacia('Config!M' + ch.n));
       cambios.forEach((ch) => { cqHecho[ch.k] = { t: Date.now(), nota: ahora, prev: (G[ch.k] && G[ch.k].nota) || '', fila: { valor: cqNum(ch.fila[1]), rol: ch.fila[2], tasa: cqNum(ch.fila[3]), nota: ahora, fila: ch.n } }; });
       // Solo se suelta lo que no cambió mientras se guardaba
       const antes = JSON.parse(foto);
@@ -2805,7 +2806,7 @@
         bt.addEventListener('click', async () => {
           if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
           bt.disabled = true;
-          try { await escribir('batch_clear_values', { ranges: ['Config!S' + f.fila + ':AA' + f.fila] }); avisar('adl-msg', 'Adelanto eliminado.', true); dash.refresh('config'); }
+          try { await escribir('batch_clear_values', { ranges: ['Config!S' + f.fila + ':AA' + f.fila] }, antesFila('Config!S' + f.fila, f.id)); avisar('adl-msg', 'Adelanto eliminado.', true); dash.refresh('config'); }
           catch (e) { avisar('adl-msg', 'No se pudo eliminar: ' + textoError(e), false); bt.disabled = false; }
         });
         td.appendChild(bt); return true;
@@ -2831,7 +2832,7 @@
     b.disabled = true; avisar('adl-msg', 'Guardando…', true);
     try {
       await escribir('update_values', { range: 'Config!S1:AA1', values: [['Adelanto · id', 'Fecha', 'Para', 'Grupo', 'Monto (COP)', 'Sale de', 'Cierre', 'Nota', 'Registrado']] });
-      await escribir('update_values', { range: 'Config!S' + fila + ':AA' + fila, values: [[id, "'" + fecha, o.nombre, o.grupo, monto, cuenta, periodo, $('adl-nota').value.trim(), ahora]] });
+      await escribir('update_values', { range: 'Config!S' + fila + ':AA' + fila, values: [[id, "'" + fecha, o.nombre, o.grupo, monto, cuenta, periodo, $('adl-nota').value.trim(), ahora]] }, vacia('Config!S' + fila));
       avisar('adl-msg', 'Adelanto registrado: ' + cop.format(monto) + ' para ' + o.nombre + '. Se le descuenta en el cierre.', true);
       $('adl-monto').value = ''; $('adl-nota').value = ''; adlPer = periodo; dash.refresh('config');
     } catch (err) { avisar('adl-msg', 'No se pudo guardar: ' + textoError(err), false); }
@@ -2935,7 +2936,7 @@
             if (inp.value === '' || !Number.isFinite(n) || n < 0) { msg.textContent = 'Escribe un valor en pesos (0 o más).'; return; }
             ok.disabled = true; no.disabled = true; msg.textContent = 'Guardando…';
             try {
-              await escribir('update_values', { range: 'Config!H1:H2', values: [['Base del reparto (COP)'], [Math.round(n)]] });
+              await escribir('update_values', { range: 'Config!H1:H2', values: [['Base del reparto (COP)'], [Math.round(n)]] }, antesFila('Config!H1', 'Base'));
               baseEditando = false; baseBorrador = null; dash.refresh('config');
               fb ? (fb.valor = Math.round(n)) : null; dibujarContabilidad();
             } catch (e) { msg.textContent = textoError(e); ok.disabled = false; no.disabled = false; }
@@ -3093,7 +3094,7 @@
         bt.addEventListener('click', async () => {
           if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = f.filas.length > 1 ? '¿Borrar los ' + f.filas.length + ' países? Toca otra vez' : '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
           bt.disabled = true; bt.textContent = 'Eliminando…';
-          try { await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) }); avisar('g-msg', 'Gasto eliminado: ' + f.concepto + ' · ' + cop.format(f.valor) + '.', true); dash.refresh('gastos'); }
+          try { await escribir('batch_clear_values', { ranges: f.filas.map((n) => 'Gastos!A' + n + ':J' + n) }, f.filas.map((n) => antesFila('Gastos!B' + n, f.concepto))); avisar('g-msg', 'Gasto eliminado: ' + f.concepto + ' · ' + cop.format(f.valor) + '.', true); dash.refresh('gastos'); }
           catch (e) { avisar('g-msg', textoError(e), false); bt.disabled = false; bt.textContent = 'Eliminar'; }
         });
         td.appendChild(bt); return true;
@@ -3308,7 +3309,7 @@
           ok.disabled = true; ok.textContent = 'Guardando…';
           try {
             const huella = !u ? '' : cl ? await huellaClave(cl) : f.huella_cr;
-            await escribir('update_values', { range: 'Config!D' + f.fila + ':F' + f.fila, values: [[u, huella, apo]] });
+            await escribir('update_values', { range: 'Config!D' + f.fila + ':F' + f.fila, values: [[u, huella, apo]] }, antesFila('Config!A' + f.fila, f.nombre));
             avisar('eq-msg', f.nombre + (u ? ' entra con el usuario «' + u + '»' + (cl ? ' y la clave que pusiste' : '') + '; el saludo dirá «Hola, ' + (apo || f.nombre.split(' ')[0]) + '».' : ': sin usuario propio (sigue entrando con la clave de siempre).'), true);
             eqEdicion = null; dash.refresh('config');
           } catch (e) { avisar('eq-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar'; }
@@ -3333,7 +3334,7 @@
         bt.addEventListener('click', async () => {
           if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
           bt.disabled = true;
-          try { await escribir('batch_clear_values', { ranges: ['Config!A' + f.fila + ':H' + f.fila] }); avisar('w-msg', f.nombre + ' eliminado.', true); dash.refresh('config'); }
+          try { await escribir('batch_clear_values', { ranges: ['Config!A' + f.fila + ':H' + f.fila] }, antesFila('Config!A' + f.fila, f.nombre)); avisar('w-msg', f.nombre + ' eliminado.', true); dash.refresh('config'); }
           catch (e) { avisar('w-msg', textoError(e), false); bt.disabled = false; }
         });
         td.append(ed, bt); return true;
@@ -3372,7 +3373,7 @@
               if (!ya && !nom) { provEdicion = null; dibujar(); return; }
               const fila = ya ? ya.fila : Math.max(1, ...filasC.map((c) => c.fila)) + 1;
               await escribir('update_values', { range: 'Config!J1:K1', values: [['Proveedor (país)', 'Nombre del proveedor']] });
-              await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? f.pais : '', nom]] });
+              await escribir('update_values', { range: 'Config!J' + fila + ':K' + fila, values: [[nom ? f.pais : '', nom]] }, ya ? antesFila('Config!J' + fila, ya.rol) : vacia('Config!J' + fila));
               avisar('prov-msg', nom ? f.pais + ': sus tarjetas y su comprobante saldrán a nombre de ' + nom + '.' : f.pais + ': nombre borrado.', true);
               provEdicion = null; dash.refresh('config');
             } catch (e) { avisar('prov-msg', textoError(e), false); ok.disabled = false; ok.textContent = 'Guardar'; }
@@ -3446,10 +3447,16 @@
     if (!mcpProm) mcpProm = window.claude && typeof window.claude.use === 'function' ? Promise.resolve(window.claude.use('mcp')).catch(() => null) : Promise.resolve(null);
     return mcpProm;
   };
-  const escribir = async (tool, input) => {
+  // Comprobación previa (antes): el servidor solo guarda o borra si la celda clave de esa fila sigue diciendo
+  // lo mismo que cuando se abrió la página. Si otra persona movió o borró la fila, frena y pide actualizar.
+  const antesFila = (rango, valor) => { const v = String(valor === undefined || valor === null ? '' : valor).replace(/\s+/g, ' ').trim(); return v ? { rango, prefijo: v } : null; };
+  const vacia = (rango) => ({ rango, valor: '' });
+  const escribir = async (tool, input, antes) => {
     const m = await conMcp();
     if (!m) { const e = new Error('sin_mcp'); e.code = 'sin_mcp'; throw e; }
-    const r = await m.callTool('Google Sheets', tool, { spreadsheetId: HOJA, ...input }, { cache: false });
+    const a = (Array.isArray(antes) ? antes : [antes]).filter(Boolean);
+    const extra = a.length && m.esServidor ? { antes: a } : {}; // solo por el servidor de la app (el conector de Sheets no conoce «antes»)
+    const r = await m.callTool('Google Sheets', tool, { spreadsheetId: HOJA, ...input, ...extra }, { cache: false });
     return r && r.payload;
   };
   const textoError = (e) => {
@@ -3512,11 +3519,11 @@
     if (v[1] + v[2] + diez >= 100) { avisar('c-msg', 'Trabajadores + empresa + diezmo deben sumar menos de 100.', false); return; }
     ocupado(ev.target, true); avisar('c-msg', 'Guardando…', true);
     try {
-      await escribir('update_values', { range: 'Config!B2:B6', values: v.map((x) => [x]) });
+      await escribir('update_values', { range: 'Config!B2:B6', values: v.map((x) => [x]) }, [antesFila('Config!A2', 'Proveedores'), antesFila('Config!A3', 'Trabajador'), antesFila('Config!A4', 'Empresa'), antesFila('Config!A5', 'Socio'), antesFila('Config!A6', 'Socio')]);
       // El diezmo vive en la fila 7 de Config (la fila libre antes de «Equipo con acceso»)
       const Cf = dash.data('config'), fD = Cf.status === 'ok' ? Cf.data.find((r) => r.tipo === 'porcentaje' && /diezmo/i.test(r.parametro)) : null;
-      if (fD) await escribir('update_values', { range: 'Config!B' + fD.fila + ':B' + fD.fila, values: [[diez]] });
-      else await escribir('update_values', { range: 'Config!A7:C7', values: [['Diezmo', diez, '% de lo que queda después de pagar proveedores, trabajadoras y el ahorro de la empresa (principio bíblico). Se descuenta antes de repartir entre los socios']] });
+      if (fD) await escribir('update_values', { range: 'Config!B' + fD.fila + ':B' + fD.fila, values: [[diez]] }, antesFila('Config!A' + fD.fila, 'Diezmo'));
+      else await escribir('update_values', { range: 'Config!A7:C7', values: [['Diezmo', diez, '% de lo que queda después de pagar proveedores, trabajadoras y el ahorro de la empresa (principio bíblico). Se descuenta antes de repartir entre los socios']] }, vacia('Config!A7'));
       ['c-prov', 'c-trab', 'c-emp', 'c-s1', 'c-s2', 'c-diez'].forEach((id) => { delete $(id).dataset.sucio; });
       avisar('c-msg', 'Porcentajes guardados. El reparto ya los usa.', true);
       dash.refresh('config');
@@ -3557,7 +3564,7 @@
       const desdeW = $('w-desde').value, hastaW = $('w-hasta').value;
       if (desdeW && hastaW && hastaW < desdeW) { avisar('w-msg', 'La fecha de salida no puede ser antes de la de inicio.', false); ocupado(ev.target, false); return; }
       const fila = [nombre, pctW, $('w-nota').value.trim(), usuario, huella, $('w-apodo').value.trim() || sugerirApodo(nombre), desdeW ? "'" + desdeW : '', hastaW ? "'" + hastaW : ''];
-      if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':H' + trabEdicion.fila, values: [fila] });
+      if (trabEdicion) await escribir('update_values', { range: 'Config!A' + trabEdicion.fila + ':H' + trabEdicion.fila, values: [fila] }, antesFila('Config!A' + trabEdicion.fila, trabEdicion.nombre));
       else await escribir('append_values', { range: 'Config!A12:H12', values: [fila] });
       avisar('w-msg', (trabEdicion ? 'Cambios guardados: ' : 'Trabajador agregado: ') + nombre + ' · ' + num.format(pctW) + '%' + (pctW === 0 ? ' (este periodo no cobra)' : '') + ($('w-desde').value ? ' · desde el ' + fLarga($('w-desde').value) : '') + ($('w-hasta').value ? ' · hasta el ' + fLarga($('w-hasta').value) : '') + (usuario ? ' · entra a Creativos con el usuario «' + usuario + '»' + (clave ? ' y la clave que pusiste.' : '.') : '.'), true);
       limpiarTrab();
@@ -3601,7 +3608,7 @@
   }
   async function cambiarEstado(f, estado, sel) {
     sel.disabled = true;
-    try { await escribir('update_values', { range: 'Numeros!F' + f.fila, values: [[estado]] }); avisar('n-msg', f.codigo + ' quedó en ' + estado + '.', true); dash.refresh('numeros'); }
+    try { await escribir('update_values', { range: 'Numeros!F' + f.fila, values: [[estado]] }, antesFila('Numeros!A' + f.fila, f.codigo)); avisar('n-msg', f.codigo + ' quedó en ' + estado + '.', true); dash.refresh('numeros'); }
     catch (e) { avisar('n-msg', textoError(e), false); sel.value = f.estado_hoja; }
     sel.disabled = false;
   }
@@ -3615,7 +3622,7 @@
     ocupado(ev.target, true); avisar('n-msg', 'Guardando…', true);
     try {
       await ponerTitulo('Numeros!K1'); await ponerTitulo('Numeros!L1', 'Operador');
-      if (enEdicion) await escribir('update_values', { range: 'Numeros!A' + enEdicion.fila + ':L' + enEdicion.fila, values: [fila] });
+      if (enEdicion) await escribir('update_values', { range: 'Numeros!A' + enEdicion.fila + ':L' + enEdicion.fila, values: [fila] }, antesFila('Numeros!A' + enEdicion.fila, enEdicion.codigo));
       else await escribir('append_values', { range: 'Numeros!A1:L1', values: [fila] });
       avisar('n-msg', (enEdicion ? 'Cambios guardados en ' : 'Número agregado como ') + codigo + (enEdicion ? '.' : ' en CALENTAMIENTO.'), true);
       limpiarNum();

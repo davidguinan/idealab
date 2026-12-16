@@ -633,7 +633,7 @@
       return Object.values(pags).map((p) => ({
         page_id: p.page_id, pagina: p.pagina, pautando: p.anuncios > 0 ? 'Sí' : 'No', anuncios: p.anuncios, conv_hoy: p.conv_hoy || 0,
         producto_asig: window.idealabProducto.leerProd((asig[p.page_id] || fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).producto),
-        pais_asignado: asig[p.page_id] ? asig[p.page_id].pais : (fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).pais || '', fila_asig: asig[p.page_id] ? asig[p.page_id].fila : (fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).fila || null,
+        pais_asignado: asig[p.page_id] ? asig[p.page_id].pais : (fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).pais || '', asig_por_id: !!asig[p.page_id], fila_asig: asig[p.page_id] ? asig[p.page_id].fila : (fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).fila || null,
         pixel_id: (asig[p.page_id] || fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).pixel_id || '',
         pixel_nombre: (asig[p.page_id] || fan_pages.find((f) => !f.page_id && f.pagina === p.pagina) || {}).pixel_nombre || '',
         cuenta: p.cuentas.size ? [...p.cuentas].join(', ') : p.registrada_en || '—',
