@@ -2410,11 +2410,19 @@
   const CQ_MON_NOM = { CLP: 'Pesos chilenos', MXN: 'Pesos mexicanos', ARS: 'Pesos argentinos', VES: 'Bolívares', EUR: 'Euros', USD: 'Dólares', PEN: 'Soles' };
   const cqBorr = {}; let cqProvAbierto = false, cqFirma = '', cqCtx = null, cqPend = false, cqTimer = null, cqGuardando = false, cqOtraVez = false;
   let cqPintores = [];
-  try { const d = JSON.parse(localStorage.getItem(CQ_LS) || 'null'); if (d && d.b) Object.assign(cqBorr, d.b); } catch (e) { /* sin respaldo */ }
+  // El respaldo de este navegador solo se recupera si es reciente (menos de 15 min) y se marca «viejo»: al guardarlo,
+  // si alguien guardó esa cuenta después (otro celular, otra pestaña o la socia), se descarta en vez de pisar lo nuevo.
+  try { const d = JSON.parse(localStorage.getItem(CQ_LS) || 'null'); if (d && d.b && Date.now() - (d.t || 0) < 15 * 60000) Object.keys(d.b).forEach((k) => { cqBorr[k] = { ...d.b[k], viejo: true }; }); else localStorage.removeItem(CQ_LS); } catch (e) { /* sin respaldo */ }
+  // Lo que se acaba de guardar se sigue mostrando aunque la hoja tarde en devolverlo (o devuelva una copia vieja)
+  const cqHecho = {};
   const cqNum = (x) => { let s = String(x === null || x === undefined ? '' : x).trim().replace(/[^\d.,-]/g, ''); if (!s) return 0; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, ''); const n = Number(s); return Number.isFinite(n) ? n : 0; };
   const cqMiles = (n) => (n ? num.format(n) : '');
   const cqTasaTxt = (n) => (n ? n.toLocaleString('es-CO', { maximumFractionDigits: 4 }) : '');
-  function cqGuardados() { const C = dash.data('config'); const m = {}; if (C.status === 'ok') C.data.filter((r) => r.tipo === 'cuadre').forEach((r) => { m[r.nombre] = r; }); return m; }
+  function cqGuardados() {
+    const C = dash.data('config'); const m = {}; if (C.status === 'ok') C.data.filter((r) => r.tipo === 'cuadre').forEach((r) => { m[r.nombre] = r; });
+    Object.keys(cqHecho).forEach((k) => { const h = cqHecho[k]; if (Date.now() - h.t > 5 * 60000 || (m[k] && m[k].nota === h.nota)) { delete cqHecho[k]; return; } m[k] = { ...(m[k] || {}), ...h.fila, nombre: k, fila: (m[k] && m[k].fila) || h.fila.fila }; });
+    return m;
+  }
   const cqAnio = () => (cqCtx && cqCtx.t && cqCtx.t.periodo ? String(cqCtx.t.periodo).slice(0, 4) : String(HOY).slice(0, 4));
   const cqClaveTasa = (mon) => 'Tasa ' + cqAnio() + ' ' + mon;
   function cqTasaAnual(mon) {
@@ -2459,7 +2467,7 @@
     // Tasa del año de esta moneda, al lado de su saldo (una por moneda, sirve todo el año)
     const tas = document.createElement('input'); tas.className = 'ag-in cq-tasa'; tas.type = 'text'; tas.inputMode = 'decimal'; tas.placeholder = 'tasa ' + cqAnio();
     const ponerTasa = () => { const m = cqValor(c).moneda; if (m === 'COP') { tas.hidden = true; return; } tas.hidden = false; const k = cqClaveTasa(m); tas.title = 'Tasa ' + cqAnio() + ': pesos por 1 ' + m; tas.setAttribute('aria-label', tas.title); if (document.activeElement !== tas) tas.value = cqBorr[k] && cqBorr[k].tasa !== undefined ? cqBorr[k].tasa : cqTasaTxt(cqTasaAnual(m)); };
-    tas.addEventListener('input', () => { const k = cqClaveTasa(cqValor(c).moneda); cqBorr[k] = { tasa: tas.value }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
+    tas.addEventListener('input', () => { const k = cqClaveTasa(cqValor(c).moneda), g = cqGuardados()[k]; cqBorr[k] = { tasa: tas.value, base: (cqBorr[k] && cqBorr[k].base) || (g && g.nota) || '' }; cqPintores.forEach((f) => f()); cqTotales(); cqCambio(); });
     const pintar = () => {
       ponerTasa();
       const v = cqValor(c);
@@ -2476,7 +2484,7 @@
       sm.textContent = v.moneda === 'COP' ? 'Pesos (COP)' : v.moneda + ' · ' + (v.fuente === 'anual' ? 'saldo y tasa ' + cqAnio() : v.fuente === 'cierre' ? 'sin tasa ' + cqAnio() + ', usa la última: ' + cqTasaTxt(v.tasa) : 'falta la tasa ' + cqAnio());
       cop.textContent = v.moneda === 'COP' ? '' : '= ' + cop_.format(v.cop); cop.hidden = v.moneda === 'COP';
     };
-    const set = (k, val) => { cqBorr[c.clave] = cqBorr[c.clave] || {}; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
+    const set = (k, val) => { const g = cqGuardados()[c.clave]; cqBorr[c.clave] = cqBorr[c.clave] || { base: (g && g.nota) || '' }; delete cqBorr[c.clave].viejo; cqBorr[c.clave][k] = val; pintar(); cqTotales(); cqCambio(); };
     inp.addEventListener('input', () => set('monto', inp.value));
     inp.addEventListener('blur', () => { if (inp.value.trim()) { const n = cqNum(inp.value); inp.value = cqMiles(n); set('monto', inp.value); } });
     if (c.grupo === 'banco' && c.clave === 'Global 66') {
@@ -2594,21 +2602,29 @@
     clearTimeout(cqTimer); cqTimer = null;
     const b = $('cq-guardar');
     const cs = cqCuentas(), G = cqGuardados();
-    const foto = JSON.stringify(cqBorr);
     const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
     const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
     const txt = (n) => "'" + String(Math.round(n * 10000) / 10000).replace('.', ',');
-    const filas = cs.map((c) => { const v = cqValor(c); return [c.clave, txt(v.monto), v.moneda, v.moneda === 'COP' ? txt(1) : txt(v.tasa || 0), ahora]; });
-    // Tasas del año (las de este año como estén ahora; las de otros años se dejan iguales)
-    const claves = new Set();
-    cqMonedas().forEach((mon) => { const k = cqClaveTasa(mon), ta = cqTasaAnual(mon); claves.add(k); if (ta || G[k]) filas.push([k, txt(ta), mon, txt(ta), cqBorr[k] ? ahora : (G[k] && G[k].nota) || ahora]); });
-    Object.values(G).filter((r) => /^Tasa \d{4} /.test(r.nombre) && !claves.has(r.nombre)).forEach((r) => filas.push([r.nombre, txt(r.valor || 0), r.rol, txt(r.tasa || r.valor || 0), r.nota || '']));
-    // Deja vacías las filas viejas que sobren (por si se quitó un país)
-    const maxF = Math.max(1 + filas.length, ...Object.values(G).map((r) => r.fila));
-    while (filas.length < maxF - 1) filas.push(['', '', '', '', '']);
+    // Solo se escriben las cuentas que TÚ cambiaste, cada una en su propia fila: las demás no se tocan,
+    // así otro celular o pestaña con datos viejos nunca pisa lo que anotaste.
+    Object.keys(cqBorr).forEach((k) => { const d = cqBorr[k]; if (d.viejo && G[k] && (G[k].nota || '') !== (d.base || '')) delete cqBorr[k]; });
+    cqRespaldo();
+    let sig = Math.max(1, ...Object.values(G).map((r) => r.fila || 0)) + 1;
+    const cambios = [];
+    Object.keys(cqBorr).forEach((k) => {
+      let fila;
+      const mt = /^Tasa (\d{4}) (\w+)$/.exec(k);
+      if (mt) { const ta = cqNum(cqBorr[k].tasa); fila = [k, txt(ta), mt[2], txt(ta), ahora]; }
+      else { const c = cs.find((x) => x.clave === k); if (!c || c.grupo === 'prov') { delete cqBorr[k]; return; } const v = cqValor(c); fila = [k, txt(v.monto), v.moneda, v.moneda === 'COP' ? txt(1) : txt(v.tasa || 0), ahora]; }
+      const n = G[k] && G[k].fila ? G[k].fila : sig++;
+      cambios.push({ k, n, fila });
+    });
+    if (!cambios.length) { $('cq-act').textContent = cqTextoAct(); return; }
+    const foto = JSON.stringify(cqBorr);
     cqGuardando = true; b.disabled = true; $('cq-act').textContent = 'Guardando…'; if (!solo) avisar('cq-msg', 'Guardando…', true);
     try {
-      await escribir('update_values', { range: 'Config!M1:Q' + (filas.length + 1), values: [['Cuadre · cuenta', 'Saldo', 'Moneda', 'Tasa (COP por 1)', 'Actualizado'], ...filas] });
+      for (const ch of cambios) await escribir('update_values', { range: 'Config!M' + ch.n + ':Q' + ch.n, values: [ch.fila] });
+      cambios.forEach((ch) => { cqHecho[ch.k] = { t: Date.now(), nota: ahora, fila: { valor: cqNum(ch.fila[1]), rol: ch.fila[2], tasa: cqNum(ch.fila[3]), nota: ahora, fila: ch.n } }; });
       // Solo se suelta lo que no cambió mientras se guardaba
       const antes = JSON.parse(foto);
       Object.keys(antes).forEach((k) => { if (JSON.stringify(cqBorr[k]) === JSON.stringify(antes[k])) delete cqBorr[k]; });
