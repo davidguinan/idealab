@@ -30,7 +30,7 @@ const HERRAMIENTAS = [
   {
     name: 'ventas_excel',
     title: 'Ventas del Excel (VEN 2026)',
-    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER; hora de la venta; repetida=true si hay otra venta con el mismo número y nombre a menos de 1 minuto). Con con_tasas=true trae también la tasa única de cada moneda que usa el dashboard (tasa_unica, la de Contabilidad), las tasas por día ya con el descuento del 2 % y el IVA. Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
+    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local (y en pesos, monto_cop, con la tasa única del periodo de cada venta), y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER; hora de la venta; repetida=true si hay otra venta con el mismo número y nombre a menos de 1 minuto). Con con_tasas=true trae también la tasa única de cada moneda que usa el dashboard (tasa_unica, la de Contabilidad), las tasas por día ya con el descuento del 2 % y el IVA. Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
     inputSchema: { type: 'object', properties: { desde: fecha, hasta: fecha, producto: { type: 'string', description: 'Opcional: arte, devo o hilo (parte del nombre)' }, detalle: { type: 'boolean', description: 'Opcional: incluir la lista de ventas (máx. 500)' }, con_tasas: { type: 'boolean', description: 'Opcional: incluir las tasas de cambio a COP (últimos 20 días) y el IVA' } } },
     annotations: { readOnlyHint: true },
   },
@@ -96,10 +96,14 @@ function resumirVentas(r, detalle) {
   const tot = {}, dias = {};
   // Misma regla del dashboard: una fila «Sobrante» suma plata pero no es venta (ni principal ni ORDER), y una fila en 0 no cuenta
   const cuenta = (v) => !v.sobrante && Number(v.valor) > 0;
+  // A pesos con la tasa única del periodo de CADA venta (mes desde dic 2026, quincena antes), igual que el dashboard
+  const tpp = r.tasas_por_periodo || null; let sinTasa = 0;
+  const tasaDe = (v) => { if (String(v.moneda || '').toUpperCase() === 'COP') return 1; const p = tpp && tpp[v.periodo_tasa]; const m = p && p.monedas && p.monedas[String(v.moneda || '').toUpperCase()]; const t = m && Number(m.tasa); return t > 0 ? t : null; };
   (r.ventas || []).forEach((v) => {
     const k = [v.producto, v.pais, v.moneda].join(' | ');
     tot[k] = tot[k] || { producto: v.producto, pais: v.pais, moneda: v.moneda, ventas: 0, principal: 0, order: 0, monto_local: 0, monto_order: 0, monto_sobrante: 0 };
     tot[k].monto_local += Number(v.valor) || 0;
+    if (tpp && Number(v.valor)) { const t = tasaDe(v); if (t) tot[k].monto_cop = (tot[k].monto_cop || 0) + Number(v.valor) * t; else sinTasa += 1; }
     if (v.sobrante) { tot[k].monto_sobrante += Number(v.valor) || 0; return; }
     if (!cuenta(v)) return;
     tot[k].ventas += 1;
@@ -115,7 +119,8 @@ function resumirVentas(r, detalle) {
   const recortada = (r.n || 0) > (r.ventas || []).length;
   const n = recortada ? (r.n || 0) - sobrantes : validas.length, pct = (x) => (n ? Math.round((x / n) * 1000) / 10 : 0);
   // ORDER = venta sin anuncio en el Excel (columna del anuncio vacía); principal = venta que vino de un anuncio
-  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, ventas_repetidas: repetidas, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100, monto_sobrante: Math.round(x.monto_sobrante * 100) / 100 })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  const out = { desde: r.desde, hasta: r.hasta, total_ventas: n, ventas_principal: n - sinAnuncio, ventas_order: sinAnuncio, pct_principal: pct(n - sinAnuncio), pct_order: pct(sinAnuncio), ventas_sin_anuncio: sinAnuncio, ventas_repetidas: repetidas, por_producto_pais: Object.values(tot).sort((a, b) => b.ventas - a.ventas).map((x) => ({ ...x, monto_local: Math.round(x.monto_local * 100) / 100, monto_order: Math.round(x.monto_order * 100) / 100, monto_sobrante: Math.round(x.monto_sobrante * 100) / 100, ...(x.monto_cop !== undefined ? { monto_cop: Math.round(x.monto_cop) } : {}) })), por_dia: Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha)), nota: tpp ? 'monto_local va en la moneda de cada país; monto_cop es el mismo monto en pesos, con la tasa única del periodo de cada venta (mes desde dic 2026, quincena antes), como el dashboard.' : 'Montos en la moneda local de cada país (no convertidos a COP).' };
+  if (sinTasa) out.aviso_tasa = sinTasa + ' venta(s) no tienen tasa de su periodo: su plata no está en monto_cop.';
   if (sobrantes) out.sobrantes = sobrantes + ' fila(s) «Sobrante»: su plata está en monto_local y monto_sobrante, pero no cuentan como venta ni como ORDER (igual que el dashboard).';
   if (recortada) out.aviso_recorte = 'El servidor mandó ' + (r.ventas || []).length + ' de ' + r.n + ' filas: los totales por producto, país y día están incompletos; pide un rango más corto.';
   if (r.aviso) out.aviso = r.aviso;
@@ -137,8 +142,9 @@ async function llamar(nombre, a) {
       const filas = t.slice(1).filter((f) => f[0] && f.slice(1).some((v) => v !== '')).slice(-20);
       out.tasas = { encabezado: t[0] || [], filas: r.tasas_con_colchon ? filas : filas.map((f) => f.map((v, i) => (i ? ajusta(v) : v))) };
       if (r.tasa_unica) out.tasa_unica = r.tasa_unica;
+      if (r.tasas_por_periodo) out.tasas_por_periodo = r.tasas_por_periodo;
       out.iva = 1.19;
-      out.nota_tasas = 'Para pasar ventas a pesos usa tasa_unica (la misma de Contabilidad: la puesta a mano del mes o la automática −2 %). Las filas de tasas ya tienen el −2 %. El dashboard suma el IVA (×1,19) al gasto de Meta.';
+      out.nota_tasas = 'Para pasar ventas a pesos usa la tasa del periodo de cada venta (tasas_por_periodo[periodo_tasa], la misma de Contabilidad: la puesta a mano o la automática −2 %); monto_cop ya viene así. tasa_unica es la del periodo de «hasta». Las filas de tasas ya tienen el −2 %. El dashboard suma el IVA (×1,19) al gasto de Meta.';
     }
     return out;
   }
