@@ -341,6 +341,9 @@
       el.textContent = okR && sel ? fmt(el.dataset.k, sel[el.dataset.k]) : '—';
       if (el.dataset.k === 'ganancia') { el.classList.toggle('ag-pos', !!sel && sel.ganancia > 0); el.classList.toggle('ag-neg', !!sel && sel.ganancia < 0); }
     });
+    // Una sola fuente de gasto: si el día a día no cuadra con el total que Meta da para el rango, se avisa en la tarjeta de pauta
+    const kg = document.querySelector('[data-k="gasto_iva"]'), sg = kg && kg.parentElement.querySelector('.s'), tg = (filas || []).find((x) => x.nivel === 'total');
+    if (sg) { const d = okR && tg && tg.dif_fuente; sg.textContent = d ? '⚠ Meta da ' + num.format(tg.gasto_meta_rango) + ' de gasto para el rango y el día a día ' + num.format(tg.gasto_meta_rango + d) + '. Toca «Actualizar datos».' : 'gasto en Meta × 1,19'; sg.classList.toggle('ag-neg', !!d); }
     // Ventas separadas: producto principal (con anuncio) y ORDER (sin anuncio)
     $('k-ventas-s').textContent = okR && sel ? 'Principal ' + num.format(Math.max(0, (sel.ventas_total_n || 0) - (sel.sin_atrib_n || 0))) + ' · ORDER ' + num.format(sel.sin_atrib_n || 0) + (sel.sin_tasa_n ? ' · ⚠ ' + num.format(sel.sin_tasa_n) + ' sin tasa de cambio (no suman)' : '') : 'número de ventas';
     // Facturación en moneda local y tasa usada (solo con un país elegido que no venda en COP)

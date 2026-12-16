@@ -411,8 +411,8 @@
   dash.calc('resumen', {
     title: 'Resultados del rango elegido',
     description: 'Gasto, pauta con IVA (19 %), ventas, utilidad, ROAS, conversaciones, % de conversión, costo por conversación y recomendación del rango (Escalar ROAS ≥ 2; Mantener entre 1,1 y 2; Apagar ≤ 1,1; con menos de $20.000 de gasto y ROAS bajo 2, datos insuficientes): total, por país, por campaña y por anuncio. Utilidad = ventas − gasto × 1,19; ROAS = ventas ÷ (gasto × 1,19); % conversión = ventas ÷ conversaciones.',
-    inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre'],
-    fn: (meta_rango, ventas_cop, meta_campanas, meta_conjuntos, paises, tasas, tasas_cierre) => {
+    inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre', 'meta_dias'],
+    fn: (meta_rango, ventas_cop, meta_campanas, meta_conjuntos, paises, tasas, tasas_cierre, meta_dias) => {
       const IVA = window.IDEALAB_REGLAS.IVA;
       const monedaDe = {}; paises.forEach((x) => { if (!monedaDe[x.pais]) monedaDe[x.pais] = x.moneda; });
       const fechasT = tasas.map((t) => t.fecha).sort();
@@ -429,7 +429,22 @@
       const conjPorCamp = {};
       meta_conjuntos.forEach((j) => { if (j.estado === 'ACTIVE' && j.presupuesto) conjPorCamp[j.campana_id] = (conjPorCamp[j.campana_id] || 0) + j.presupuesto; });
       meta_rango = meta_rango.filter((r) => r.moneda === 'COP');
-      const anuncios = Object.fromEntries(meta_rango.map((r) => [r.ad_id, r]));
+      // Una sola fuente de gasto: el Resumen suma el mismo día a día (meta_dias) que usan Campañas, Gráficas y Contabilidad,
+      // así el mismo día da la misma cifra en todas las pestañas. Mientras no llega la pauta en vivo de Meta (o si falló),
+      // se usa el total del rango que entrega Meta. El total de Meta para el rango queda al lado para avisar si no cuadran.
+      const gRango = meta_rango.reduce((a, r) => a + (r.gasto || 0), 0);
+      const usarDias = !!window.idealabVivoListo && window.idealabVivoOk !== false && Array.isArray(meta_dias);
+      let filasGasto = meta_rango, gDias = null;
+      if (usarDias) {
+        const porAd = {};
+        meta_dias.filter((r) => r.fecha >= desde && r.fecha <= hasta).forEach((r) => { const x = (porAd[r.ad_id] = porAd[r.ad_id] || { ...r, gasto: 0, conversaciones: 0 }); x.gasto += r.gasto || 0; x.conversaciones += r.conversaciones || 0; });
+        filasGasto = Object.values(porAd);
+        gDias = filasGasto.reduce((a, r) => a + r.gasto, 0);
+      }
+      // Nombre, cuenta, estado y frecuencia de cada anuncio: de Meta para el rango (el día a día no trae estado ni frecuencia)
+      const anuncios = {};
+      filasGasto.forEach((r) => { anuncios[r.ad_id] = { ...r }; });
+      meta_rango.forEach((r) => { const { gasto, conversaciones, ...attr } = r; anuncios[r.ad_id] = { ...(anuncios[r.ad_id] || {}), ...attr }; });
       const g = {};
       const base = (clave, b) => (g[clave] = g[clave] || { clave, ...b, gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0, sin_atrib_n: 0, sin_atrib_cop: 0, sin_tasa_n: 0, v_loc: 0, v_otra_cop: 0 });
       const sumarLocal = (x, v) => { if (monedaDe[x.pais] && v.moneda === monedaDe[x.pais]) x.v_loc += v.valor_local; else x.v_otra_cop += v.valor_cop; };
@@ -445,7 +460,7 @@
       base('total|todos', { nivel: 'total', pais: 'todos', nombre: 'Total' });
       paises.forEach((p) => base('pais|' + p.pais, { nivel: 'pais', pais: p.pais, nombre: p.pais }));
       // Una campaña repartida (ver REPARTO_SIN_PAIS) suma su parte a cada país; su fila de campaña queda en «Otro» con el total
-      meta_rango.forEach((r) => { const rep = repartoPauta(r.campana, paisDe); rep.forEach(([p, f]) => niveles(r.ad_id, p, rep.length > 1 ? 'Otro' : p).forEach((x) => { x.gasto += r.gasto * f; x.conversaciones += r.conversaciones * f; })); });
+      filasGasto.forEach((r) => { const rep = repartoPauta(r.campana, paisDe); rep.forEach(([p, f]) => niveles(r.ad_id, p, rep.length > 1 ? 'Otro' : p).forEach((x) => { x.gasto += r.gasto * f; x.conversaciones += r.conversaciones * f; })); });
       // Ventas sin tasa de cambio para su fecha: no se pueden pasar a pesos; se cuentan para avisarlo en pantalla
       ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && !v.valor_cop && !v.sobrante).forEach((v) => niveles(null, v.pais).forEach((x) => { x.sin_tasa_n += 1; }));
       ventas_cop.filter((v) => v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => {
@@ -495,6 +510,11 @@
       if (tot && ps.length) {
         const v = ps.reduce((a, x) => a + x.ventas_total_cop, 0), gi = ps.reduce((a, x) => a + x.gasto_iva, 0);
         Object.assign(tot, { ventas_total_cop: v, gasto_iva: gi, ganancia: v - gi, roas: gi > 0 ? Math.round((v / gi) * 100) / 100 : null, margen: v > 0 ? Math.round(((v - gi) / v) * 1000) / 10 : null });
+      }
+      // Control: si el día a día no cuadra con el total que Meta da hoy para el rango (más de $1.000 y del 1 %), se avisa
+      if (tot) {
+        const dif = gDias === null || !meta_rango.length ? 0 : Math.round(gDias - gRango);
+        Object.assign(tot, { fuente_gasto: gDias === null ? 'meta_rango' : 'meta_dias', gasto_meta_rango: Math.round(gRango), dif_fuente: Math.abs(dif) > Math.max(1000, gRango * 0.01) ? dif : 0 });
       }
       return filasR;
     },
