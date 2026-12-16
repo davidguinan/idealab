@@ -2673,7 +2673,7 @@
     const out = [{ nombre: 'Anthony Guiñan', grupo: 'socio', lb: 'Anthony Guiñan (socio)' }, { nombre: 'Alejandra Acosta', grupo: 'socio', lb: 'Alejandra Acosta (socia)' }];
     cf.filter((r) => r.tipo === 'trabajador' && r.nombre).forEach((r) => { if (!out.find((o) => sinTilde(o.nombre) === sinTilde(r.nombre))) out.push({ nombre: r.nombre, grupo: 'trabajador', lb: r.nombre + ' (nómina)' }); });
     const PA = dash.data('paises'), paises = PA.status === 'ok' ? [...new Set(PA.data.map((x) => x.pais))] : [];
-    paises.filter((p) => sinTilde(p) !== 'colombia').forEach((p) => { const n = nombreProv(p); out.push({ nombre: n || 'Proveedor de ' + p, grupo: 'proveedor:' + p, lb: 'Proveedor ' + p + (n ? ' · ' + n : '') }); });
+    paises.forEach((p) => { const n = nombreProv(p); out.push({ nombre: n || 'Proveedor de ' + p, grupo: 'proveedor:' + p, lb: 'Proveedor ' + p + (n ? ' · ' + n : '') }); });
     return out;
   }
   function adlDisponible() {
