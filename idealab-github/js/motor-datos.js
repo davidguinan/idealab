@@ -446,16 +446,16 @@
     // Los meses anteriores a dic 2026 (cierres por quincena) no se vuelven a pedir más atrás que antes, para no mover sus cifras.
     let desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
     if (desde.slice(0, 7) < (window.IDEALAB_MENSUAL_DESDE || '2026-12')) desde = d >= 16 ? hoy.slice(0, 8) + '01' : new Date(Date.UTC(y, m - 2, 16)).toISOString().slice(0, 10);
-    if (desde > ayer) { window.idealabVivoListo = true; return; }
+    if (desde > ayer) { window.idealabVivoListo = true; window.idealabVivoOk = true; return; }
     vivoPidiendo = true;
     try {
       const j = await pedir({ accion: 'meta_dia', desde, hasta: ayer });
       const filas = (j.filas || []).map((r) => ({ ...r }));
       try { renombrarCuentas(filas); } catch (e) { (window.idealabErroresCarga = window.idealabErroresCarga || []).push('Nombres de las cuentas (pauta en vivo): ' + (e.message || e)); }
-      window.idealabVivoRango = { desde, hasta: ayer }; window.idealabVivoListo = true;
+      window.idealabVivoRango = { desde, hasta: ayer }; window.idealabVivoListo = true; window.idealabVivoOk = true;
       fijar('meta_vivo', { status: 'ok', data: filasMeta(filas).rows.filter((r) => r.moneda === 'COP' && r.fecha) });
       calcular();
-    } catch (e) { window.idealabVivoListo = true; calcular(); console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
+    } catch (e) { window.idealabVivoListo = true; window.idealabVivoOk = false; calcular(); console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
     vivoPidiendo = false;
   };
 
@@ -469,6 +469,8 @@
       ultimoRango = (p.desde || '') + '|' + (p.hasta || '');
       window.idealabRangoActual = { desde: p.desde || HOY_APP(), hasta: p.hasta || HOY_APP() };
       cargarTodo(j);
+      // Para la foto del cuadre: cuándo llegaron los datos y si llegaron completos
+      window.idealabDatosFrescos = { en: Date.now(), completos: !(j.incompleto && j.incompleto.length) && !(window.idealabErroresCarga || []).length };
       cargarVivo();
       mostrarAvisosDatos(j);
       // Si Meta no respondió completo, no se guarda como copia buena (para no volver a abrir con datos a medias)

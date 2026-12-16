@@ -2670,9 +2670,15 @@
       cambios.push({ k, n, fila, ya });
     });
     // La foto del momento (lo que tengo y lo que debería tener) para que el faltante quede fijo
+    // Solo se congela con datos completos y recientes de esta página; si no, la foto vieja se anula (se ve el cálculo en vivo)
+    // y se avisa, para no dejar fijo un cuadre medido con datos viejos o a medias.
+    let sinFoto = '';
     if (window.idealabVivoListo) {
-      const md = cqMedir();
-      cambios.push({ k: CQ_FOTO, ya: !!(G[CQ_FOTO] && G[CQ_FOTO].fila), n: G[CQ_FOTO] && G[CQ_FOTO].fila ? G[CQ_FOTO].fila : sig++, fila: [CQ_FOTO, txt(cqCtx.esperado), cqCtx.t.periodo + '|' + Math.round(md.bancos), txt(md.tengo), ahora] });
+      const md = cqMedir(), fr = window.idealabDatosFrescos || null;
+      sinFoto = window.idealabVivoOk === false ? 'no llegó la pauta real de Meta' : !fr || !fr.completos ? 'los datos de esta página llegaron incompletos' : Date.now() - fr.en > 20 * 60e3 ? 'los datos de esta página tienen más de 20 minutos' : md.sinTasa.length ? 'falta la tasa de ' + md.sinTasa.join(', ') : '';
+      const yaF = !!(G[CQ_FOTO] && G[CQ_FOTO].fila), nF = yaF ? G[CQ_FOTO].fila : 0;
+      if (!sinFoto) cambios.push({ k: CQ_FOTO, ya: yaF, n: yaF ? nF : sig++, fila: [CQ_FOTO, txt(cqCtx.esperado), cqCtx.t.periodo + '|' + Math.round(md.bancos), txt(md.tengo), ahora] });
+      else if (yaF && cambios.length) cambios.push({ k: CQ_FOTO, ya: true, n: nF, fila: [CQ_FOTO, '', 'pendiente|0', '', ahora] });
     } else if (!solo) { avisar('cq-msg', 'Espera a que cargue la pauta real de Meta para medir el cuadre y vuelve a tocar «Guardar».', false); if (!cambios.length) return; }
     if (!cambios.length) { $('cq-act').textContent = cqTextoAct(); return; }
     const foto = JSON.stringify(cqBorr);
@@ -2685,7 +2691,8 @@
       Object.keys(antes).forEach((k) => { if (JSON.stringify(cqBorr[k]) === JSON.stringify(antes[k])) delete cqBorr[k]; });
       cqRespaldo();
       $('cq-act').textContent = 'Guardado solo: ' + ahora;
-      if (!solo) avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); else $('cq-msg').textContent = '';
+      if (sinFoto) avisar('cq-msg', 'Saldos guardados, pero el cuadre no quedó fijo porque ' + sinFoto + '. Actualiza la página y vuelve a tocar «Guardar».', false);
+      else if (!solo) avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); else $('cq-msg').textContent = '';
       // Ya no se recarga todo el dashboard después de cada saldo (eso era el «Actualizando…» que frenaba):
       // lo guardado se ve al instante y la socia lo recibe en la próxima carga normal.
     } catch (e) { avisar('cq-msg', 'No se pudo guardar (lo anotado sigue aquí; toca «Guardar» otra vez): ' + textoError(e), false); $('cq-act').textContent = 'Sin guardar en el servidor'; cqOtraVez = false; cqGuardando = false; b.disabled = false; return; }
