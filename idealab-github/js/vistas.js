@@ -2495,19 +2495,36 @@
     else { ins.append(inp, tas); row.append(a, ins, cop); } cont.appendChild(row); cqPintores.push(pintar); pintar();
   }
   const cop_ = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+  // Foto del cuadre: al tocar «Guardar» se congela lo que tenías y lo que deberías tener en ese momento.
+  // Así el faltante o sobrante queda fijo: las ventas, cobros o pauta que lleguen después no lo mueven
+  // (esa plata entra a las cuentas y a la utilidad por igual). Solo cambia cuando vuelves a guardar saldos.
+  const CQ_FOTO = 'Foto cuadre';
+  function cqMedir() {
+    let bancos = 0, prov = 0; const sinTasa = [];
+    cqCuentas().forEach((c) => { const v = cqValor(c); if (v.monto && !v.tasa) sinTasa.push(c.nombre); if (c.grupo === 'banco') bancos += v.cop; else prov += v.cop; });
+    return { bancos, prov, tengo: bancos + prov, sinTasa };
+  }
+  function cqFoto() {
+    const f = cqGuardados()[CQ_FOTO]; if (!f || !cqCtx) return null;
+    const [per, bancos] = String(f.rol || '').split('|');
+    if (per !== cqCtx.t.periodo) return null;
+    return { debo: f.valor || 0, tengo: f.tasa || 0, bancos: Number(bancos) || 0, nota: f.nota || '' };
+  }
   function cqTotales() {
     if (!cqCtx) return;
-    const cs = cqCuentas(); let bancos = 0, prov = 0, sinTasa = [];
-    cs.forEach((c) => { const v = cqValor(c); if (v.monto && !v.tasa) sinTasa.push(c.nombre); if (c.grupo === 'banco') bancos += v.cop; else prov += v.cop; });
-    const tengo = bancos + prov, debo = cqCtx.esperado, dif = tengo - debo;
+    const md = cqMedir(), foto = Object.keys(cqBorr).length ? null : cqFoto();
+    const sinTasa = md.sinTasa;
+    const bancos = foto ? foto.bancos : md.bancos, prov = foto ? foto.tengo - foto.bancos : md.prov;
+    const tengo = foto ? foto.tengo : md.tengo, debo = foto ? foto.debo : cqCtx.esperado, dif = tengo - debo;
     const res = $('cq-res'); res.replaceChildren();
     const kpi = (t, v, sub, cls) => { const d = document.createElement('div'); d.className = 'cq-kpi ' + (cls || ''); const s = document.createElement('span'); s.textContent = t; const b = document.createElement('b'); b.textContent = v; d.append(s, b); if (sub) { const m = document.createElement('small'); m.textContent = sub; d.appendChild(m); } res.appendChild(d); };
     kpi('En mis cuentas', cop_.format(bancos), CQ_BANCOS.join(' · '));
     kpi('En cuentas de proveedores', cop_.format(prov), 'Pasado a pesos');
     kpi('Total que tengo', cop_.format(tengo));
     // Mientras llega la pauta real de Meta, la utilidad sale con Meta_diario (incompleto) y el resultado saltaría: se espera
-    if (!window.idealabVivoListo) { kpi('Debería tener', 'Calculando…', 'Esperando la pauta real de Meta'); return; }
-    kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : '') + (cqCtx.adelantos ? ' − adelantos ' + cop_.format(cqCtx.adelantos) : ''));
+    if (!foto && !window.idealabVivoListo) { kpi('Debería tener', 'Calculando…', 'Esperando la pauta real de Meta'); return; }
+    if (foto) kpi('Debería tener', cop_.format(debo), 'Medido al guardar: ' + foto.nota.split(' · ')[0] + '. Queda fijo hasta que vuelvas a guardar saldos.');
+    else kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : '') + (cqCtx.adelantos ? ' − adelantos ' + cop_.format(cqCtx.adelantos) : ''));
     const cuadra = Math.abs(dif) < 1000;
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
     if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
@@ -2538,7 +2555,7 @@
     const adelantos = adlTotal(t.periodo);
     cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
-    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Toca «Guardar» cuando termines y queda así hasta el próximo cuadre. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
+    $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Al tocar «Guardar» se mide el cuadre en ese momento y el resultado queda fijo (las ventas o la pauta que lleguen después no lo mueven) hasta que vuelvas a guardar. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
     const esp = $('cq-esperado'); esp.replaceChildren();
     const lin = (n, v, sub) => { const r = document.createElement('div'); r.className = 'row'; const a = document.createElement('div'); a.textContent = n; if (sub) { const s = document.createElement('small'); s.textContent = sub; a.appendChild(s); } const b = document.createElement('div'); b.className = 'v' + (v < 0 ? ' ag-neg' : ''); b.textContent = cop_.format(v || 0); r.append(a, b); esp.appendChild(r); };
@@ -2619,6 +2636,11 @@
       const n = G[k] && G[k].fila ? G[k].fila : sig++;
       cambios.push({ k, n, fila });
     });
+    // La foto del momento (lo que tengo y lo que debería tener) para que el faltante quede fijo
+    if (window.idealabVivoListo) {
+      const md = cqMedir();
+      cambios.push({ k: CQ_FOTO, n: G[CQ_FOTO] && G[CQ_FOTO].fila ? G[CQ_FOTO].fila : sig++, fila: [CQ_FOTO, txt(cqCtx.esperado), cqCtx.t.periodo + '|' + Math.round(md.bancos), txt(md.tengo), ahora] });
+    } else if (!solo) { avisar('cq-msg', 'Espera a que cargue la pauta real de Meta para medir el cuadre y vuelve a tocar «Guardar».', false); if (!cambios.length) return; }
     if (!cambios.length) { $('cq-act').textContent = cqTextoAct(); return; }
     const foto = JSON.stringify(cqBorr);
     cqGuardando = true; b.disabled = true; $('cq-act').textContent = 'Guardando…'; if (!solo) avisar('cq-msg', 'Guardando…', true);
