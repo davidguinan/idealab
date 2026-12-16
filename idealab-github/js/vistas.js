@@ -2222,7 +2222,9 @@
     const ultQ = quinc.filter((q) => q.periodo.slice(0, metaSel.length) === metaSel).sort((a, b) => a.desde.localeCompare(b.desde)).pop();
     // Periodo en curso: el % de Configuración; periodo cerrado: lo que de verdad le tocó a cada uno en esos cierres
     const dec1 = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
-    const pctS1 = !esActual && ganS1 + ganS2 > 0 ? Math.round((ganS1 / (ganS1 + ganS2)) * 1000) / 10 : ultQ && ultQ.pct_s1 ? ultQ.pct_s1 : 50, pctS2 = Math.round((100 - pctS1) * 10) / 10;
+    // Sin cierres en el rango (mes recién empezado): el % de Configuración, el mismo que usa el Reparto
+    const pctConfig = ((quinc.filter((q) => !q.guardado).pop() || {}).pct_s1) || 50;
+    const pctS1 = !esActual && ganS1 + ganS2 > 0 ? Math.round((ganS1 / (ganS1 + ganS2)) * 1000) / 10 : ultQ && ultQ.pct_s1 ? ultQ.pct_s1 : pctConfig, pctS2 = Math.round((100 - pctS1) * 10) / 10;
     // Lo que hace falta desde hoy (contando hoy) para llegar a la meta: una sola cifra por día para todo
     const hoyGan = sociosDia[HOY] || 0;
     const diasQuedan = esActual && metaModo === 'mes' ? nPasos - pasoHoy + 1 : 0;
