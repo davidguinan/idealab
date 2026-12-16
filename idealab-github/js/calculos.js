@@ -982,6 +982,39 @@
           ['moneda', 'tasa', 'ventas_n', 'ventas_local', 'ventas', 'gastos', 'pauta_iva', 'utilidad', 'pct_prov', 'comision', 'comision_local', 'utilidad_final', 'gastos_local', 'pauta_local', 'utilidad_local', 'utilidad_final_local'].forEach((k) => { if (c[k] !== null && c[k] !== undefined && c[k] !== '') r[k] = c[k]; });
           r.utilidad_total = r.utilidad; r.proveedores = r.comision; r.guardado = true; r.tasa_manual = false; r.tasa_avances = 0;
         });
+        // Cierres guardados: el % de cada socio sale de lo que se les pagó (antes no se guardaba y salía el de Configuración de hoy)
+        tot.filter((t) => t.guardado).forEach((t) => { const r_ = (Number(t.socio1) || 0) + (Number(t.socio2) || 0); if (r_ > 0) { t.pct_s1 = Math.round((t.socio1 / r_) * 1000) / 10; t.pct_s2 = Math.round((100 - t.pct_s1) * 10) / 10; } });
+        // «Mes de …» antes de dic 2026: la suma de sus quincenas (guardadas tal cual), para que diga lo mismo que se pagó.
+        // Antes se recalculaba con los % de hoy y, en septiembre, sumaba ventas del 1 al 15 sin pauta (Meta empieza el 16).
+        const SUMA_T = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'utilidad_paises', 'gastos', 'utilidad_total', 'proveedores', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2'];
+        const SUMA_P = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'gastos', 'utilidad', 'utilidad_total', 'comision', 'proveedores', 'utilidad_final', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2', 'ventas_local', 'sobrante_local', 'pauta_local', 'gastos_local', 'utilidad_local', 'comision_local', 'utilidad_final_local'];
+        const pctDe = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
+        tot.filter((t) => t.tipo === 'Mes' && !t.mensual).forEach((t) => {
+          const qs = tot.filter((q) => q.tipo === 'Quincena' && q.periodo.slice(0, 7) === t.periodo).sort((a, b) => a.desde.localeCompare(b.desde));
+          if (!qs.length) return;
+          t.calculado = { ...t };
+          SUMA_T.forEach((k) => { t[k] = qs.reduce((s0, q) => s0 + (Number(q[k]) || 0), 0); });
+          t.desde = qs[0].desde; t.parcial = false; t.de_quincenas = qs.map((q) => q.periodo);
+          const base1 = t.utilidad_total - t.proveedores, base2 = base1 - t.nomina, base3 = base2 - t.empresa, r_ = t.socio1 + t.socio2;
+          t.pct_trab = pctDe(t.nomina, base1); t.pct_emp = pctDe(t.empresa, base2); t.pct_diezmo = pctDe(t.diezmo, base3);
+          if (r_ > 0) { t.pct_s1 = pctDe(t.socio1, r_); t.pct_s2 = Math.round((100 - t.pct_s1) * 10) / 10; }
+          t.rentabilidad = t.pauta_iva > 0 ? Math.round((t.utilidad_total / t.pauta_iva) * 1000) / 10 : null;
+          t.roas = t.pauta_iva > 0 ? Math.round((t.ventas / t.pauta_iva) * 100) / 100 : null;
+          t.detalle_gastos = qs.map((q) => q.detalle_gastos).filter(Boolean).join('; ');
+          const qIds = new Set(qs.map((q) => q.periodo));
+          const paisesMes = [...new Set(pai.filter((r) => qIds.has(r.periodo) || r.periodo === t.periodo).map((r) => r.pais))];
+          paisesMes.forEach((pais) => {
+            const pq = pai.filter((r) => qIds.has(r.periodo) && r.pais === pais);
+            let r = pai.find((x) => x.periodo === t.periodo && x.pais === pais);
+            if (!pq.length) { if (r) pai.splice(pai.indexOf(r), 1); return; }
+            if (!r) { r = { ...pq[0], clave: t.periodo + '|' + pais, periodo: t.periodo, tipo: 'Mes', mensual: false, desde: t.desde, hasta: t.hasta, completo: t.completo, guardado: false }; pai.push(r); }
+            r.calculado = { ...r };
+            SUMA_P.forEach((k) => { const v = pq.map((q) => q[k]).filter((v0) => v0 !== null && v0 !== undefined && v0 !== ''); r[k] = v.length ? Math.round(v.reduce((s0, v0) => s0 + (Number(v0) || 0), 0) * 100) / 100 : r[k]; });
+            r.desde = t.desde; r.tasa = r.ventas_local > 0 ? Math.round((r.ventas / r.ventas_local) * 10000) / 10000 : r.tasa;
+            r.rentabilidad = r.pauta_iva > 0 ? Math.round((r.utilidad / r.pauta_iva) * 1000) / 10 : null;
+            r.roas = r.pauta_iva > 0 ? Math.round((r.ventas / r.pauta_iva) * 100) / 100 : null;
+          });
+        });
           return [...tot.map((t) => ({ nivel: 'total', clave: t.periodo, ...t })), ...pai.map((p) => ({ nivel: 'pais', ...p })), ...pagos];
     },
   });

@@ -2165,12 +2165,13 @@
     const G0 = dash.data('gastos'), F0 = dash.data('facturas_cont'), gDia = {};
     [...(G0.status === 'ok' ? G0.data : []), ...(F0.status === 'ok' ? F0.data.map((f) => ({ fecha: f.creada, valor: f.valor })) : [])].forEach((g) => { if (g.fecha) gDia[g.fecha] = (gDia[g.fecha] || 0) + (g.valor || 0); });
     const uDia = {}; dia.forEach((r) => { uDia[r.fecha] = (uDia[r.fecha] || 0) + (r.ventas_cop || 0) - (r.gasto_iva || 0); }); Object.keys(gDia).forEach((f) => { uDia[f] = (uDia[f] || 0) - gDia[f]; });
-    const sociosDia = {}; // fecha -> socios ganado ese día
+    const sociosDia = {}, s1Dia = {}, s2Dia = {}; // fecha -> socios ganado ese día (juntos, Anthony, Alejandra)
     quinc.forEach((q) => {
       const tot = (q.socio1 || 0) + (q.socio2 || 0), fin = q.hasta < HOY ? q.hasta : HOY;
       const dias = []; for (let f = q.desde; f <= fin; f = new Date(Date.parse(f + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) dias.push(f);
       const uTot = dias.reduce((s0, f) => s0 + (uDia[f] || 0), 0);
-      dias.forEach((f) => { sociosDia[f] = uTot ? (tot * (uDia[f] || 0)) / uTot : tot / dias.length; });
+      // Cada socio con lo que de verdad le tocó en ese cierre (55/45 hoy; algunas quincenas guardadas fueron 50/50 o 60/40)
+      dias.forEach((f) => { const k = uTot ? (uDia[f] || 0) / uTot : 1 / dias.length; sociosDia[f] = tot * k; s1Dia[f] = (q.socio1 || 0) * k; s2Dia[f] = (q.socio2 || 0) * k; });
     });
     const anios = [...new Set(quinc.map((q) => q.periodo.slice(0, 4)))], meses = [...new Set(quinc.map((q) => q.periodo.slice(0, 7)))];
     const opts = metaModo === 'mes' ? meses : anios;
@@ -2214,24 +2215,45 @@
     const res = $('meta-res'); res.replaceChildren();
     const tarjeta = (lb, v, s, pct) => { const c = document.createElement('div'); c.className = 'meta-k'; const a = document.createElement('span'); a.className = 'lb'; a.textContent = lb; const b = document.createElement('span'); b.className = 'v'; b.textContent = v; c.append(a, b); if (pct !== undefined) { const br = document.createElement('div'); br.className = 'meta-bar'; const i = document.createElement('i'); i.style.width = Math.max(0, Math.min(100, pct)) + '%'; br.appendChild(i); c.appendChild(br); } if (s) { const e = document.createElement('span'); e.className = 's'; e.textContent = s; c.appendChild(e); } res.appendChild(c); };
     const pct = meta ? (total / meta) * 100 : null;
+    const enRango = (f) => f <= HOY && f.slice(0, metaSel.length) === metaSel;
+    const sumaDe = (o) => Object.keys(o).filter(enRango).reduce((s0, f) => s0 + o[f], 0);
+    const ganS1 = sumaDe(s1Dia), ganS2 = sumaDe(s2Dia);
+    // % de cada socio para la meta: el del cierre más reciente del rango (Configuración de hoy si está en curso)
+    const ultQ = quinc.filter((q) => q.periodo.slice(0, metaSel.length) === metaSel).sort((a, b) => a.desde.localeCompare(b.desde)).pop();
+    const pctS1 = ultQ && ultQ.pct_s1 ? ultQ.pct_s1 : 50, pctS2 = Math.round((100 - pctS1) * 10) / 10;
+    // Lo que hace falta desde hoy (contando hoy) para llegar a la meta: una sola cifra por día para todo
+    const hoyGan = sociosDia[HOY] || 0;
+    const diasQuedan = esActual && metaModo === 'mes' ? nPasos - pasoHoy + 1 : 0;
+    const necesarioDia = meta && diasQuedan > 0 ? (meta - (total - hoyGan)) / diasQuedan : 0;
     tarjeta('Meta', meta ? cop.format(meta) : 'Sin meta', meta ? 'Para los dos socios juntos' : 'Escríbela abajo y guárdala');
     tarjeta('Llevamos', cop.format(Math.round(total)), meta ? num.format(Math.round(pct)) + '% de la meta' + (esActual ? ' · ' + (metaModo === 'mes' ? 'día ' + pasoHoy + ' de ' + nPasos : MESES_L[pasoHoy - 1]) : '') : 'Libre para los socios', meta ? pct : undefined);
-    if (meta) tarjeta(meta - total > 0 ? 'Nos falta' : '¡Meta cumplida!', cop.format(Math.round(Math.abs(meta - total))), meta - total > 0 ? (esActual && faltanPasos > 0 ? cop.format(Math.round((meta - total) / Math.max(1, faltanPasos))) + ' por ' + (metaModo === 'mes' ? 'día' : 'mes') + ' para lograrla' : 'Quedó por debajo de la meta') : 'Por encima de la meta');
-    if (esActual) tarjeta('A este ritmo cerraríamos en', cop.format(proy), meta ? (proy >= meta ? '✓ alcanzaría la meta' : 'quedaría un ' + num.format(Math.round((proy / meta) * 100)) + '% de la meta') : 'Proyección con el promedio de ' + (metaModo === 'mes' ? 'cada día' : 'cada mes'));
-    // Meta de hoy y de esta semana (solo en el mes en curso): la meta del mes repartida por igual entre sus días
-    if (meta && esActual && metaModo === 'mes') {
-      const porDia = meta / nPasos;
-      const hoyGan = sociosDia[HOY] || 0;
-      const faltaHoy = porDia - hoyGan;
-      tarjeta('Meta de hoy', cop.format(Math.round(porDia)), faltaHoy > 0 ? 'Llevamos ' + cop.format(Math.round(hoyGan)) + ' · faltan ' + cop.format(Math.round(faltaHoy)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(hoyGan)) + ' (' + cop.format(Math.round(-faltaHoy)) + ' de más)', (hoyGan / porDia) * 100);
-      // Semana de lunes a domingo, solo con los días que caen en este mes
-      const b0 = new Date(HOY + 'T12:00:00Z'), lunes = new Date(b0.getTime() - ((b0.getUTCDay() + 6) % 7) * 864e5);
-      const diasSem = []; for (let k = 0; k < 7; k++) { const f = new Date(lunes.getTime() + k * 864e5).toISOString().slice(0, 10); if (f.slice(0, 7) === metaSel) diasSem.push(f); }
-      const metaSem = porDia * diasSem.length, ganSem = diasSem.filter((f) => f <= HOY).reduce((s0, f) => s0 + (sociosDia[f] || 0), 0), faltaSem = metaSem - ganSem;
-      const fd = (f) => Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1];
-      tarjeta('Meta de esta semana', cop.format(Math.round(metaSem)), (faltaSem > 0 ? 'Llevamos ' + cop.format(Math.round(ganSem)) + ' · faltan ' + cop.format(Math.round(faltaSem)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(ganSem))) + ' · ' + fd(diasSem[0]) + ' al ' + fd(diasSem[diasSem.length - 1]), (ganSem / metaSem) * 100);
+    if (meta) {
+      const falta = meta - total;
+      let sub;
+      if (falta <= 0) sub = 'Por encima de la meta';
+      else if (!esActual) sub = 'Quedó por debajo de la meta';
+      else if (metaModo === 'mes') sub = 'Desde hoy, ' + cop.format(Math.round(necesarioDia)) + ' por día (' + diasQuedan + (diasQuedan === 1 ? ' día' : ' días') + ' contando hoy)';
+      else if (faltanPasos >= 1) sub = cop.format(Math.round(falta / faltanPasos)) + ' por mes en lo que queda del año';
+      else sub = 'Todo eso en lo que queda del año';
+      tarjeta(falta <= 0 ? '¡Meta cumplida!' : esActual ? 'Nos falta' : 'Quedó faltando', cop.format(Math.round(Math.abs(falta))), sub);
     }
-    tarjeta('Cada socio', cop.format(Math.round(total / 2)), meta ? 'Meta por socio: ' + cop.format(Math.round(meta / 2)) : '');
+    if (esActual) tarjeta('A este ritmo cerraríamos en', cop.format(proy), meta ? (proy >= meta ? '✓ alcanzaría la meta' : 'quedaría un ' + num.format(Math.round((proy / meta) * 100)) + '% de la meta') : 'Proyección con el promedio de ' + (metaModo === 'mes' ? 'cada día' : 'cada mes'));
+    // Meta de hoy y de lo que queda de la semana (solo en el mes en curso): con lo que hace falta por día desde hoy,
+    // la misma cifra de «Nos falta», para no tener dos metas por día distintas
+    if (meta && esActual && metaModo === 'mes' && necesarioDia > 0) {
+      const fd = (f) => Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1];
+      const faltaHoy = necesarioDia - hoyGan;
+      tarjeta('Meta de hoy', cop.format(Math.round(necesarioDia)), (faltaHoy > 0 ? 'Llevamos ' + cop.format(Math.round(hoyGan)) + ' en lo que va del día · faltan ' + cop.format(Math.round(faltaHoy)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(hoyGan)) + ' (' + cop.format(Math.round(-faltaHoy)) + ' de más)'), (hoyGan / necesarioDia) * 100);
+      // Semana de lunes a domingo: los días que quedan desde hoy y caen en este mes
+      const b0 = new Date(HOY + 'T12:00:00Z'), lunes = new Date(b0.getTime() - ((b0.getUTCDay() + 6) % 7) * 864e5);
+      const diasSem = []; for (let k = 0; k < 7; k++) { const f = new Date(lunes.getTime() + k * 864e5).toISOString().slice(0, 10); if (f.slice(0, 7) === metaSel && f >= HOY) diasSem.push(f); }
+      if (diasSem.length > 1) {
+        const metaSem = necesarioDia * diasSem.length, faltaSem = metaSem - hoyGan;
+        tarjeta('Meta de lo que queda de la semana', cop.format(Math.round(metaSem)), (faltaSem > 0 ? 'Llevamos ' + cop.format(Math.round(hoyGan)) + ' · faltan ' + cop.format(Math.round(faltaSem)) : '✓ Cumplida: llevamos ' + cop.format(Math.round(hoyGan))) + ' · ' + fd(diasSem[0]) + ' al ' + fd(diasSem[diasSem.length - 1]), (hoyGan / metaSem) * 100);
+      }
+    }
+    tarjeta('Anthony', cop.format(Math.round(ganS1)), meta ? 'Su meta (' + num.format(pctS1) + ' %): ' + cop.format(Math.round((meta * pctS1) / 100)) : 'Lo que le toca hasta hoy');
+    tarjeta('Alejandra', cop.format(Math.round(ganS2)), meta ? 'Su meta (' + num.format(pctS2) + ' %): ' + cop.format(Math.round((meta * pctS2) / 100)) : 'Lo que le toca hasta hoy');
     // Gráfica: gris = camino a la meta (de 0 a la meta), verde = lo que llevamos, verde claro = proyección
     caja.replaceChildren();
     const W = Math.max(caja.clientWidth, 300), H = 250, m = { t: 16, r: 70, b: 28, l: 64 };
