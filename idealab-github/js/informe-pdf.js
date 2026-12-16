@@ -64,10 +64,10 @@
     const L = C.filter((c) => num(c.roas) != null).slice().sort((a, b) => b.roas - a.roas).slice(0, 12);
     const W = 700, rh = 19, H = L.length * rh + 22, left = 100, x1 = 520, mx = Math.max(2.2, ...L.map((c) => c.roas)), X = (v) => left + (v / mx) * (x1 - left);
     let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%">';
-    [[1.1, RED, '1,1'], [1.8, GREEN, '1,8']].forEach(([r, c, l]) => { s += '<line x1="' + X(r) + '" x2="' + X(r) + '" y1="0" y2="' + (H - 16) + '" stroke="' + c + '" stroke-dasharray="3 3"/><text x="' + X(r) + '" y="' + (H - 4) + '" font-size="9" fill="' + c + '" text-anchor="middle">' + l + '</text>'; });
+    [[1.1, RED, '1,1'], [2, GREEN, '2,0']].forEach(([r, c, l]) => { s += '<line x1="' + X(r) + '" x2="' + X(r) + '" y1="0" y2="' + (H - 16) + '" stroke="' + c + '" stroke-dasharray="3 3"/><text x="' + X(r) + '" y="' + (H - 4) + '" font-size="9" fill="' + c + '" text-anchor="middle">' + l + '</text>'; });
     s += '<text x="' + (x1 + 30) + '" y="10" font-size="9" fill="' + GRAY + '">gasto con IVA</text>';
     L.forEach((c, i) => {
-      const y = 14 + i * rh, k = c.roas >= 1.8 ? GREEN : c.roas > 1.1 ? AMBER : RED;
+      const y = 14 + i * rh, k = c.roas >= 2 ? GREEN : c.roas > 1.1 ? AMBER : RED;
       s += '<text x="' + (left - 8) + '" y="' + (y + 10) + '" font-size="10" font-weight="700" fill="' + NAVY + '" text-anchor="end">' + esc(c.creativo) + '</text>';
       s += '<rect x="' + left + '" y="' + y + '" width="' + Math.max(X(c.roas) - left, 2) + '" height="12" rx="2" fill="' + k + '"/><text x="' + (X(c.roas) + 4) + '" y="' + (y + 10) + '" font-size="9.5" font-weight="700" fill="' + NAVY + '">' + r2(c.roas) + '</text>';
       s += '<text x="' + (x1 + 30) + '" y="' + (y + 10) + '" font-size="9.5" fill="' + GRAY + '">' + corto(c.gasto_iva) + '</text>';

@@ -410,14 +410,14 @@
 
   dash.calc('resumen', {
     title: 'Resultados del rango elegido',
-    description: 'Gasto, pauta con IVA (19 %), ventas, utilidad, ROAS, conversaciones, % de conversión, costo por conversación y recomendación del rango (Escalar ROAS ≥ 2; Mantener 1,8–2; Bajar 1–1,8; Apagar < 1 con más de $20.000 de gasto): total, por país, por campaña y por anuncio. Utilidad = ventas − gasto × 1,19; ROAS = ventas ÷ (gasto × 1,19); % conversión = ventas ÷ conversaciones.',
+    description: 'Gasto, pauta con IVA (19 %), ventas, utilidad, ROAS, conversaciones, % de conversión, costo por conversación y recomendación del rango (Escalar ROAS ≥ 2; Mantener entre 1,1 y 2; Apagar ≤ 1,1; con menos de $20.000 de gasto y ROAS bajo 2, datos insuficientes): total, por país, por campaña y por anuncio. Utilidad = ventas − gasto × 1,19; ROAS = ventas ÷ (gasto × 1,19); % conversión = ventas ÷ conversaciones.',
     inputs: ['meta_rango', 'ventas_cop', 'meta_campanas', 'meta_conjuntos', 'paises', 'tasas_aj', 'tasas_cierre'],
     fn: (meta_rango, ventas_cop, meta_campanas, meta_conjuntos, paises, tasas, tasas_cierre) => {
       const IVA = window.IDEALAB_REGLAS.IVA;
       const monedaDe = {}; paises.forEach((x) => { if (!monedaDe[x.pais]) monedaDe[x.pais] = x.moneda; });
       const fechasT = tasas.map((t) => t.fecha).sort();
       const tasaAl = (mon, f, campo) => { if (mon === 'COP') return 1; const d = fechasT.filter((x) => x <= f).reverse().find((x) => { const t = tasas.find((y) => y.fecha === x); return t && t[mon]; }); const t = d && tasas.find((y) => y.fecha === d); return t ? t[campo || mon] : null; };
-      const REGLA = (roas, gasto) => (gasto < 20000 && (roas === null || roas < 1.8) ? 'Datos insuficientes' : roas >= 2 ? 'Escalar' : roas >= 1.8 ? 'Mantener' : roas >= 1 ? 'Bajar presupuesto' : 'Apagar');
+      const REGLA = window.idealabReglaRango;
       // El rango sale de Meta o, si en el rango no hubo gasto, del que está elegido en pantalla (las ventas se muestran igual)
       const RA = window.idealabRangoActual || {};
       const desde = (meta_rango[0] && meta_rango[0].rango_desde) || RA.desde, hasta = (meta_rango[0] && meta_rango[0].rango_hasta) || RA.hasta;

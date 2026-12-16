@@ -2,6 +2,9 @@
 (function () {
   // Reglas fijas del negocio, en un solo lugar: IVA de la pauta de Meta (19 %) y colchón de la tasa (2 %).
   window.IDEALAB_REGLAS = Object.freeze({ IVA: 1.19, COLCHON_TASA_PCT: 2, ROAS_META: 2, ROAS_APAGAR: 1.1 });
+  // Recomendación de un rango (Resumen y Campañas), la misma regla de David: ROAS ≥ 2 escalar; ≤ 1,1 apagar; en medio, mantener.
+  // Con menos de 20.000 de gasto y sin llegar a 2 todavía no hay datos suficientes.
+  window.idealabReglaRango = (roas, gasto) => { const R = window.IDEALAB_REGLAS; return gasto < 20000 && (roas === null || roas < R.ROAS_META) ? 'Datos insuficientes' : roas >= R.ROAS_META ? 'Escalar' : roas > R.ROAS_APAGAR ? 'Mantener' : 'Apagar'; };
   // Tema: oscuro por defecto; cada persona puede dejarlo en claro (se recuerda en este dispositivo)
   try { document.documentElement.dataset.tema = localStorage.getItem('idealab_tema') === 'claro' ? 'claro' : 'oscuro'; } catch (e) { document.documentElement.dataset.tema = 'oscuro'; }
   // Colores fijos de las gráficas, ajustados al tema
@@ -100,8 +103,20 @@
     ((crudo.numeros && crudo.numeros.data) || []).forEach((n) => { if (!n.fan_page) return; const pr = prodNum(n), k = String(n.fan_page).trim().toLowerCase(); PRODS_CR.forEach((x) => { if (vaEn(pr, x)) S[x].add(k); }); });
     return S;
   };
-  const filtrarFuente = (id, data, p) => {
-    if (!Array.isArray(data)) return data;
+  // El devocional viejo (Peque · niños) es de meses pasados: desde el 1 de diciembre de 2026 no cuenta en ninguna parte,
+  // ni en Global. Antes de esa fecha sigue sumando en Global, como estaba. Las filas no se borran de ninguna hoja.
+  const FIN_VIEJO = '2026-12-01';
+  const FUENTES_VIEJO = ['meta_rango', 'meta_hoy', 'meta_diario', 'meta_vivo', 'ventas'];
+  const quitarViejoReciente = (id, data) => {
+    if (!FUENTES_VIEJO.includes(id)) return data;
+    const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
+    const esViejo = (r) => { if (id !== 'ventas') return prodCamp(r, r.campana || camp[r.campana_id]) === 'viejo'; const a = prodDeProd(r.producto); return (a !== 'arte' ? a : prodDeProd(r.hoja)) === 'viejo'; };
+    const reciente = (r) => id === 'meta_hoy' || id === 'meta_vivo' || String(r.fecha || r.rango_desde || '') >= FIN_VIEJO;
+    return data.filter((r) => !(esViejo(r) && reciente(r)));
+  };
+  const filtrarFuente = (id, data0, p) => {
+    if (!Array.isArray(data0)) return data0;
+    const data = quitarViejoReciente(id, data0);
     if (p === 'todos') return id === 'gastos' ? data.map((g) => { const r = repartoGasto(g), ks = Object.keys(r); return ks.length === 1 && ks[0] === 'arte' ? g : { ...g, concepto: g.concepto + ' · ' + nombreReparto(g) }; }) : data;
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     switch (id) {

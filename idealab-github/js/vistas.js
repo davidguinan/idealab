@@ -684,7 +684,7 @@
       const V = dash.data('ventas_cop');
       (V.status === 'ok' ? V.data : []).filter((v) => v.ad_id && ads[v.ad_id] && v.fecha >= desde && v.fecha <= hasta && v.valor_cop).forEach((v) => { const a = ads[v.ad_id]; a.ventas_n = (a.ventas_n || 0) + 1; a.ventas_cop = (a.ventas_cop || 0) + v.valor_cop; const x = (a.porDia[v.fecha] = a.porDia[v.fecha] || { gasto: 0, conversaciones: 0, ventas_n: 0, ventas_cop: 0 }); x.ventas_n += 1; x.ventas_cop += v.valor_cop; });
       const IVA = window.IDEALAB_REGLAS.IVA;
-      const REGLA = (roas, gasto) => (gasto < 20000 && (roas === null || roas < 1.8) ? 'Datos insuficientes' : roas >= 2 ? 'Escalar' : roas >= 1.8 ? 'Mantener' : roas >= 1 ? 'Bajar presupuesto' : 'Apagar');
+      const REGLA = window.idealabReglaRango;
       const filas = Object.values(ads).map((a) => {
         const g = Math.round(a.gasto), giva = Math.round(a.gasto * IVA), vn = a.ventas_n || 0, vc = Math.round(a.ventas_cop || 0);
         const roas = giva > 0 ? Math.round((vc / giva) * 100) / 100 : null;
