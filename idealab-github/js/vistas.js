@@ -3003,7 +3003,9 @@
       if (r.sobrante_local) lineaTxt('Incluye sobrante sin registro de venta', fLocal(r.sobrante_local, r.moneda), local && r.tasa ? '≈ ' + cop.format(Math.round(r.sobrante_local * r.tasa)) : '');
       if (local) {
         const lt = lineaTxt('Tasa de cambio', r.tasa ? '1 ' + r.moneda + ' = ' + fTasa(r.tasa) + ' COP' : '—', r.tasa_manual ? 'puesta a mano' + (r.tasa_quien ? ' por ' + r.tasa_quien : '') + ' · automática ' + fTasa(r.tasa_auto) : r.tasa_real ? (r.colchon_tasa ? 'tasa real ' + fTasa(r.tasa_real) + ' − colchón ' + num.format(r.colchon_tasa) + '%' : 'tasa real del ' + fLarga(r.fecha_tasa || '')) : '');
-        // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre)
+        // Cambiar la tasa de este cierre (queda guardada en la pestaña Tasas_cierre). Un cierre guardado ya no se toca: su tasa quedó fija.
+        if (r.guardado) { const fx = document.createElement('small'); fx.className = 'rc-tasa-msg'; fx.textContent = '🔒 Tasa fija del cierre guardado: ya no se cambia.'; d.appendChild(fx); }
+        else {
         const ed = document.createElement('div'); ed.className = 'rc-tasa-ed';
         const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ag-btn'; btn.textContent = '✏️ Cambiar tasa';
         const form = document.createElement('div'); form.className = 'rc-tasa-f'; form.hidden = true;
@@ -3025,6 +3027,7 @@
         auto.addEventListener('click', () => guardar(0));
         form.append(inp, ok, auto, aviso, prev, msg); ed.append(btn, form); d.appendChild(ed);
         if (r.tasa_manual) lt.querySelector('.rc-v b').insertAdjacentText('beforeend', ' ✏️');
+        }
       }
       lineaDoble('− Gastos del país', cop.format(r.gastos || 0), fLocal(r.gastos_local || 0, r.moneda), 'gastos');
       lineaDoble('− Pauta Meta con IVA', cop.format(r.pauta_iva), fLocal(r.pauta_local, r.moneda), 'pauta_iva');
