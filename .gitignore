@@ -1,0 +1,2 @@
+# El código del servidor vive en Apps Script, no en la carpeta pública.
+idealab-github/*.gs
