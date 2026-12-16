@@ -2420,7 +2420,7 @@
   const cqTasaTxt = (n) => (n ? n.toLocaleString('es-CO', { maximumFractionDigits: 4 }) : '');
   function cqGuardados() {
     const C = dash.data('config'); const m = {}; if (C.status === 'ok') C.data.filter((r) => r.tipo === 'cuadre').forEach((r) => { m[r.nombre] = r; });
-    Object.keys(cqHecho).forEach((k) => { const h = cqHecho[k]; if (Date.now() - h.t > 5 * 60000 || (m[k] && m[k].nota === h.nota)) { delete cqHecho[k]; return; } m[k] = { ...(m[k] || {}), ...h.fila, nombre: k, fila: (m[k] && m[k].fila) || h.fila.fila }; });
+    Object.keys(cqHecho).forEach((k) => { const h = cqHecho[k]; const n = m[k] ? m[k].nota || '' : ''; if (n === h.nota || (n && n !== h.prev)) { delete cqHecho[k]; return; } m[k] = { ...(m[k] || {}), ...h.fila, nombre: k, fila: (m[k] && m[k].fila) || h.fila.fila }; });
     return m;
   }
   const cqAnio = () => (cqCtx && cqCtx.t && cqCtx.t.periodo ? String(cqCtx.t.periodo).slice(0, 4) : String(HOY).slice(0, 4));
@@ -2624,16 +2624,17 @@
     cqGuardando = true; b.disabled = true; $('cq-act').textContent = 'Guardando…'; if (!solo) avisar('cq-msg', 'Guardando…', true);
     try {
       for (const ch of cambios) await escribir('update_values', { range: 'Config!M' + ch.n + ':Q' + ch.n, values: [ch.fila] });
-      cambios.forEach((ch) => { cqHecho[ch.k] = { t: Date.now(), nota: ahora, fila: { valor: cqNum(ch.fila[1]), rol: ch.fila[2], tasa: cqNum(ch.fila[3]), nota: ahora, fila: ch.n } }; });
+      cambios.forEach((ch) => { cqHecho[ch.k] = { t: Date.now(), nota: ahora, prev: (G[ch.k] && G[ch.k].nota) || '', fila: { valor: cqNum(ch.fila[1]), rol: ch.fila[2], tasa: cqNum(ch.fila[3]), nota: ahora, fila: ch.n } }; });
       // Solo se suelta lo que no cambió mientras se guardaba
       const antes = JSON.parse(foto);
       Object.keys(antes).forEach((k) => { if (JSON.stringify(cqBorr[k]) === JSON.stringify(antes[k])) delete cqBorr[k]; });
       cqRespaldo();
       $('cq-act').textContent = 'Guardado solo: ' + ahora;
       if (!solo) avisar('cq-msg', 'Saldos guardados. Los ven igual los dos socios.', true); else $('cq-msg').textContent = '';
-      dash.refresh('config');
+      // Ya no se recarga todo el dashboard después de cada saldo (eso era el «Actualizando…» que frenaba):
+      // lo guardado se ve al instante y la socia lo recibe en la próxima carga normal.
     } catch (e) { avisar('cq-msg', 'No se pudo guardar (queda guardado en este navegador y se vuelve a intentar): ' + textoError(e), false); $('cq-act').textContent = 'Sin guardar en el servidor'; cqOtraVez = true; setTimeout(() => { if (cqOtraVez && !cqGuardando) { cqOtraVez = false; cqProgramar(1); } }, 20000); cqGuardando = false; b.disabled = false; return; }
-    cqGuardando = false; b.disabled = false;
+    cqGuardando = false; b.disabled = false; cqTotales();
     if (cqOtraVez || Object.keys(cqBorr).length) { cqOtraVez = false; cqProgramar(800); }
   }
   $('cq-guardar') && $('cq-guardar').addEventListener('click', () => cqGuardar(false));
