@@ -220,7 +220,41 @@ function ventasMcp_(desde, hasta, producto) {
     .filter((v) => v.fecha && v.fecha >= desde && v.fecha <= hasta && (!producto || String(v.producto).toLowerCase().indexOf(String(producto).toLowerCase()) >= 0));
   marcarRepetidas_(todas);
   const filas = todas.map((v) => { delete v._num; delete v._nom; return v; });
-  return { desde, hasta, n: filas.length, ventas: filas.slice(0, 3000), tasas: tasas.slice(0, 400), aviso: filas.length > 3000 ? 'Hay más de 3000 ventas: pide un rango más corto.' : '' };
+  const tu = tasaUnicaMcp_(hasta, tasas);
+  return { desde, hasta, n: filas.length, ventas: filas.slice(0, 3000), tasas: tu.tasas, tasas_con_colchon: true, tasa_unica: tu.unica, aviso: filas.length > 3000 ? 'Hay más de 3000 ventas: pide un rango más corto.' : '' };
+}
+
+// La misma tasa que usa el dashboard (Contabilidad): para cada moneda, la puesta a mano en Tasas_cierre para el
+// periodo de cierre (mes desde dic 2026, quincena antes) o, si no hay, la de la pestaña Tasas al cierre (o a hoy)
+// rebajada con el «Colchón tasa» de Config (2 % por defecto). También devuelve la pestaña Tasas ya rebajada
+// (encabezado + últimos 60 días) para que los agentes nunca usen la tasa sin el descuento.
+function tasaUnicaMcp_(fecha, tasas) {
+  const libro = SpreadsheetApp.openById(HOJA_ID);
+  const num = (x) => { const s = String(x === undefined || x === null ? '' : x).trim(); if (!s) return null; const n = Number(s.indexOf(',') >= 0 ? s.replace(/\./g, '').replace(',', '.') : s); return isFinite(n) ? n : null; };
+  const conf = (() => { const h = libro.getSheetByName('Config'); return h ? h.getDataRange().getDisplayValues() : []; })();
+  const fc = conf.find((r) => /colch/i.test(String(r[0] || '')));
+  const colchon = fc && num(fc[1]) !== null ? Math.min(50, Math.max(0, num(fc[1]))) : 2;
+  const k = 1 - colchon / 100;
+  const hoy = Utilities.formatDate(new Date(), 'America/Bogota', 'yyyy-MM-dd');
+  fecha = fecha || hoy;
+  const m = fecha.slice(0, 7), fin = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+  const q = m >= '2026-12' ? { periodo: m + '-M', hasta: m + '-' + ('0' + fin).slice(-2) }
+    : Number(fecha.slice(8, 10)) <= 15 ? { periodo: m + '-Q1', hasta: m + '-15' } : { periodo: m + '-Q2', hasta: m + '-' + ('0' + fin).slice(-2) };
+  const corte = q.hasta < hoy ? q.hasta : hoy;
+  const enc = tasas[0] || [];
+  const ajust = tasas.slice(1).filter((r) => r[0]).map((r) => r.map((v, i) => { if (i === 0) return v; const n = num(v); return n === null ? v : String(Math.round(n * k * 1000000) / 1000000).replace('.', ','); }));
+  const tc = (() => { const h = libro.getSheetByName('Tasas_cierre'); return h ? h.getDataRange().getDisplayValues().slice(1) : []; })();
+  const paisDe = {}; Object.keys(PAIS_PESTANA).forEach((c) => { paisDe[PAIS_PESTANA[c][1]] = PAIS_PESTANA[c][0]; });
+  const monedas = {};
+  enc.slice(1).forEach((mon, i) => {
+    mon = String(mon || '').trim(); if (!/^[A-Z]{3}$/.test(mon)) return;
+    const pais = paisDe[mon] || '';
+    const man = tc.find((r) => String(r[0]).trim() === q.periodo && String(r[1]).trim() === pais && num(r[3]));
+    if (man) { monedas[mon] = { pais, tasa: num(man[3]), fuente: 'puesta a mano en Contabilidad' }; return; }
+    const fila = ajust.filter((r) => String(r[0]).slice(0, 10) <= corte && num(r[i + 1])).pop();
+    if (fila) monedas[mon] = { pais, tasa: num(fila[i + 1]), fuente: 'automática del ' + String(fila[0]).slice(0, 10) + ' − ' + colchon + ' %' };
+  });
+  return { tasas: [enc].concat(ajust.slice(-60)), unica: { periodo: q.periodo, colchon_pct: colchon, monedas, nota: 'COP por 1 unidad de cada moneda. Es la misma tasa del dashboard (Contabilidad); úsala para pasar ventas a pesos.' } };
 }
 
 // Código corto del comprador (no es el teléfono): sirve para ver si la misma persona compró dos veces

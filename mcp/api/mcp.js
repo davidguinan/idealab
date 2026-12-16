@@ -30,7 +30,7 @@ const HERRAMIENTAS = [
   {
     name: 'ventas_excel',
     title: 'Ventas del Excel (VEN 2026)',
-    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER; hora de la venta; repetida=true si hay otra venta con el mismo número y nombre a menos de 1 minuto). Con con_tasas=true trae también la hoja Tasas (COP por 1 unidad de cada moneda, por día) y el IVA que usa el dashboard. Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
+    description: 'Ventas registradas en el libro de ventas VEN 2026 entre dos fechas (hora de Colombia): totales por producto, país y moneda local, y por día. Separa ventas del producto principal (con anuncio) y ORDER (sin anuncio) con su porcentaje. Con detalle=true trae también cada venta (sin teléfono; «cliente» es un código del comprador para detectar compras repetidas de la misma persona; order=true si es ORDER; hora de la venta; repetida=true si hay otra venta con el mismo número y nombre a menos de 1 minuto). Con con_tasas=true trae también la tasa única de cada moneda que usa el dashboard (tasa_unica, la de Contabilidad), las tasas por día ya con el descuento del 2 % y el IVA. Productos en el Excel: ArteTerapia (Arte), Devocional mujeres (Devo) e Hilo; el filtro producto acepta parte del nombre (arte, devo, hilo). Por defecto, hoy.',
     inputSchema: { type: 'object', properties: { desde: fecha, hasta: fecha, producto: { type: 'string', description: 'Opcional: arte, devo o hilo (parte del nombre)' }, detalle: { type: 'boolean', description: 'Opcional: incluir la lista de ventas (máx. 500)' }, con_tasas: { type: 'boolean', description: 'Opcional: incluir las tasas de cambio a COP (últimos 20 días) y el IVA' } } },
     annotations: { readOnlyHint: true },
   },
@@ -119,7 +119,16 @@ async function llamar(nombre, a) {
     if (desde > hasta) throw new Error('«desde» no puede ser después de «hasta».');
     const r = await servidor({ accion: 'mcp_ventas', desde, hasta, producto: a.producto || '' });
     const out = resumirVentas(r, a.detalle);
-    if (a.con_tasas) { const t = r.tasas || []; out.tasas = { encabezado: t[0] || [], filas: t.slice(1).slice(-20) }; out.iva = 1.19; out.nota_tasas = 'Tasas = COP por 1 unidad de cada moneda, por día. El dashboard suma el IVA (×1,19) al gasto de Meta.'; }
+    if (a.con_tasas) {
+      const t = r.tasas || [];
+      // El servidor nuevo ya manda las tasas con el colchón de Config (2 %) y la tasa única del cierre; si es el viejo, se rebaja aquí el 2 %.
+      const ajusta = (v) => { const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return v === '' || !isFinite(n) ? v : String(Math.round(n * 0.98 * 1e6) / 1e6).replace('.', ','); };
+      const filas = t.slice(1).filter((f) => f[0] && f.slice(1).some((v) => v !== '')).slice(-20);
+      out.tasas = { encabezado: t[0] || [], filas: r.tasas_con_colchon ? filas : filas.map((f) => f.map((v, i) => (i ? ajusta(v) : v))) };
+      if (r.tasa_unica) out.tasa_unica = r.tasa_unica;
+      out.iva = 1.19;
+      out.nota_tasas = 'Para pasar ventas a pesos usa tasa_unica (la misma de Contabilidad: la puesta a mano del mes o la automática −2 %). Las filas de tasas ya tienen el −2 %. El dashboard suma el IVA (×1,19) al gasto de Meta.';
+    }
     return out;
   }
   if (nombre === 'memoria_agente') { if (!AGENTES.includes(a.agente)) throw new Error('agente no válido.'); const r = await servidor({ accion: 'agentes_memoria', agente: a.agente }); delete r.ok; return r; }
