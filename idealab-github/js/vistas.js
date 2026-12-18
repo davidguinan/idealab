@@ -2498,10 +2498,13 @@
   function cqValor(c) {
     const G = cqGuardados()[c.clave] || {}, b = cqBorr[c.clave] || {};
     const moneda = b.moneda || (c.grupo === 'prov' ? c.moneda : G.rol || 'COP');
+    // Proveedores: el saldo y la tasa se calculan siempre con los datos de ahora (los mismos de la tarjeta
+    // de Avances de proveedores), no con los que había cuando se armó la fila
+    const cp = c.grupo === 'prov' ? cqCuentas().find((x) => x.clave === c.clave) || c : c;
     // Proveedores: el saldo sale solo de Avances de proveedores («Queda en su cuenta» del cierre elegido)
-    const monto = c.grupo === 'prov' ? c.auto || 0 : b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
+    const monto = c.grupo === 'prov' ? cp.auto || 0 : b.monto !== undefined ? cqNum(b.monto) : G.valor || 0;
     let tasa = 1, fuente = 'cop';
-    if (c.grupo === 'prov' && moneda !== 'COP') { tasa = c.tasaDef || 0; fuente = tasa ? 'contabilidad' : 'nada'; }
+    if (c.grupo === 'prov' && moneda !== 'COP') { tasa = cp.tasaDef || 0; fuente = tasa ? 'contabilidad' : 'nada'; }
     else if (moneda !== 'COP') { const a = cqTasaAnual(moneda); if (a) { tasa = a; fuente = 'anual'; } else { tasa = G.tasa || c.tasaDef || 0; fuente = tasa ? 'cierre' : 'nada'; } }
     return { moneda, monto, tasa, fuente, cop: Math.round(monto * tasa) };
   }
@@ -2526,6 +2529,7 @@
       if (c.grupo === 'prov') {
         // Igual de limpio que las cuentas en pesos: nombre, moneda y en una línea saldo · tasa · pesos
         sm.textContent = (c.sub ? c.sub + ' · ' : '') + v.moneda; a.title = (c.sub ? c.nombre + ' · ' + c.sub + ' · ' : '') + (CQ_MON_NOM[v.moneda] || v.moneda);
+        inp.value = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 }).format(v.monto);
         tas.value = cqTasaTxt(v.tasa);
         tas.classList.toggle('cq-falta', v.fuente === 'nada');
         tas.title = v.fuente === 'contabilidad' ? 'Tasa de Contabilidad para ' + c.nombre + ': la misma en todo el dashboard. Se cambia solo en el cierre del país (✏️ Cambiar tasa).' : 'Falta la tasa de ' + c.nombre + ' en Contabilidad';
@@ -2659,7 +2663,8 @@
     const firma = cqAnio() + '|' + cs.map((c) => c.clave + ':' + c.tasaDef + ':' + (c.auto || 0)).join('|') + '#' + JSON.stringify(G);
     if (firma !== cqFirma) {
       // Mientras haya saldos sin guardar o estés escribiendo, las casillas no se tocan
-      if (cqFirma && (Object.keys(cqBorr).length || (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON'))) { cqPend = true; }
+      // (los saldos de proveedores sí se ponen al día: son automáticos y nadie los escribe)
+      if (cqFirma && (Object.keys(cqBorr).length || (card.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON'))) { cqPend = true; cqPintores.forEach((f) => f()); }
       else {
         cqFirma = firma; cqPend = false; cqPintores = [];
         const bq = $('cq-bancos'), pq = $('cq-prov'); bq.replaceChildren(); pq.replaceChildren();
