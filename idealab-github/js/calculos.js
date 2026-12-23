@@ -19,7 +19,8 @@
     return null;
   };
   const leerValor = (texto) => {
-    let s = String(texto || '').replace(/[^\d.,-]/g, '');
+    // Primero se quita el símbolo o el texto con su punto («S/. 15.50», «15.50 soles.»), para que ese punto no se lea como de miles
+    let s = String(texto || '').replace(/[a-zñ$\/]+\s*\.?/gi, ' ').replace(/[.,\s]+$/, '').replace(/[^\d.,-]/g, '');
     if (!s) return null;
     if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
     else if (/\.\d{3}$/.test(s) || (s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
