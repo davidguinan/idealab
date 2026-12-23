@@ -161,7 +161,7 @@
   });
   // País, moneda y producto salen del NOMBRE de la pestaña (ej. COL_BORDA = Hilo de Colombia), sin importar su orden;
   // las columnas se buscan por encabezado. Igual que ventas_ en el servidor (Código.gs).
-  const PAIS_PESTANA = { ARG: ['Argentina', 'ARS'], COL: ['Colombia', 'COP'], CHI: ['Chile', 'CLP'], CHL: ['Chile', 'CLP'], MXN: ['México', 'MXN'], MEX: ['México', 'MXN'], VZLA: ['Venezuela', 'VES'], VEN: ['Venezuela', 'VES'], ESP: ['España', 'EUR'] };
+  const PAIS_PESTANA = { ARG: ['Argentina', 'ARS'], COL: ['Colombia', 'COP'], CHI: ['Chile', 'CLP'], CHL: ['Chile', 'CLP'], MXN: ['México', 'MXN'], MEX: ['México', 'MXN'], VZLA: ['Venezuela', 'VES'], VEN: ['Venezuela', 'VES'], ESP: ['España', 'EUR'], PERU: ['Perú', 'PEN'], PER: ['Perú', 'PEN'] };
   const PROD_PESTANA = { ARTE: 'ArteTerapia', DEVO: 'Devocional mujeres', HILO: 'Hilo', BORDA: 'Hilo', PEQUE: 'Devocional niños' };
   const infoPestana = (nombre) => {
     const m = String(nombre || '').trim().toUpperCase().match(/^([A-Z]+)[_ -]+([A-Z]+)$/);
