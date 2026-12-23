@@ -366,7 +366,7 @@ tr.cd-vacio td { opacity: .45; }
 .cr-form .ag-in, .cr-form .ag-sel { width: 100%; }
 .cr-dur { margin: 0; font-size: 12.5px; color: var(--ag-acc); }
 /* Cuenta de creativos: solo ve este apartado */
-[data-rol="creativos"] #nav button:not([data-v="creativos"]):not([data-v="notas"]):not([data-v="producto"]) { display: none !important; }
+[data-rol="creativos"] #nav button:not([data-v="creativos"]):not([data-v="notas"]) { display: none !important; }
 
 [data-rol="creativos"] #rango, [data-rol="creativos"] #takeaway { display: none !important; }
 [data-rol="creativos"] .ag-session b::after { content: ''; }

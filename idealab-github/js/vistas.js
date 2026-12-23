@@ -82,20 +82,19 @@
   // ---------- Navegación ----------
   let vista = 'resumen';
   const mostrar = (v) => {
-    if (v === 'inicio') v = 'resumen'; // la vista Inicio se quitó
-    if (window.idealabRol === 'creativos' && v !== 'notas' && v !== 'producto') v = 'creativos';
+    if (v === 'inicio' || v === 'producto') v = 'resumen'; // las vistas Inicio y Producto se quitaron
+    if (window.idealabRol === 'creativos' && v !== 'notas') v = 'creativos';
     const cambia = vista !== v;
     vista = v; window.idealabVista = () => vista;
     if (cambia) { window.scrollTo(0, 0); }
     if (window.idealabProducto) window.idealabProducto.vista(v);
     document.querySelectorAll('[data-vista]').forEach((s) => { s.hidden = s.dataset.vista !== v; });
     document.querySelectorAll('#nav button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'producto' || v === 'boda' || v === 'analitica' ? 'none' : '';
+    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'boda' || v === 'analitica' ? 'none' : '';
     if (v === 'notas' && window.idealabNotas) window.idealabNotas.abrir();
     if (window.idealabNotas && window.idealabNotas.vista) window.idealabNotas.vista(v);
     if (v === 'boda' && window.idealabBoda) window.idealabBoda.abrir();
     if (v === 'analitica' && window.idealabAnalitica) window.idealabAnalitica.abrir();
-    if (v === 'producto' && window.idealabProductos) window.idealabProductos.abrir();
     dash.setLink(v);
     dibujar();
   };
