@@ -1298,6 +1298,8 @@
     argentina: { c: ['#74ACDF', '#FFFFFF', '#74ACDF'], acento: '#F6B40E', pdf: [[116, 172, 223], [255, 255, 255], [116, 172, 223]], ac: [74, 140, 205], sol: [246, 180, 14] },
     colombia: { c: ['#FCD116', '#003893', '#CE1126'], acento: '#FCD116', pdf: [[252, 209, 22], [0, 56, 147], [206, 17, 38]], ac: [214, 168, 0] },
     venezuela: { c: ['#FFCC00', '#00247D', '#CF142B'], acento: '#FFCC00', pdf: [[255, 204, 0], [0, 36, 125], [207, 20, 43]], ac: [214, 168, 0], estrellas: true },
+    peru: { c: ['#D91023', '#FFFFFF', '#D91023'], acento: '#D91023', pdf: [[217, 16, 35], [255, 255, 255], [217, 16, 35]], ac: [217, 16, 35] },
+    espana: { c: ['#AA151B', '#F1BF00', '#AA151B'], acento: '#F1BF00', pdf: [[170, 21, 27], [241, 191, 0], [170, 21, 27]], ac: [214, 168, 0] },
   };
   const estrella = (cx, cy, r) => { let d = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.4 : r; d += (i ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(2) + ' ' + (cy + rr * Math.sin(a)).toFixed(2); } return d + 'Z'; };
   // Banderas dibujadas (SVG fijo, 30×20)
@@ -1306,9 +1308,11 @@
     mexico: '<rect width="10" height="20" fill="#006847"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#CE1126"/><circle cx="15" cy="10" r="2.6" fill="#8C6A2F"/>',
     argentina: '<rect width="30" height="20" fill="#74ACDF"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><circle cx="15" cy="10" r="2.2" fill="#F6B40E"/>',
     colombia: '<rect width="30" height="10" fill="#FCD116"/><rect y="10" width="30" height="5" fill="#003893"/><rect y="15" width="30" height="5" fill="#CE1126"/>',
+    peru: '<rect width="30" height="20" fill="#fff"/><rect width="10" height="20" fill="#D91023"/><rect x="20" width="10" height="20" fill="#D91023"/>',
+    espana: '<rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/><rect x="7" y="7.6" width="4" height="4.8" rx="1.2" fill="#AA151B"/><rect x="7.6" y="6.4" width="2.8" height="1" fill="#AA151B"/>',
     venezuela: '<rect width="30" height="6.67" fill="#FFCC00"/><rect y="6.67" width="30" height="6.67" fill="#00247D"/><rect y="13.33" width="30" height="6.67" fill="#CF142B"/>' + [...Array(8).keys()].map((i) => { const a = Math.PI * (1.1 + (i * 0.8) / 7); return '<path d="' + estrella(15 + 5.2 * Math.cos(a), 12.4 + 5.2 * Math.sin(a), 0.9) + '" fill="#fff"/>'; }).join(''),
   };
-  const banderaDe = (pais) => BANDERAS[sinTilde(pais)] || { c: ['#F97316', '#F5B800', '#F97316'], acento: '#F5B800', pdf: [[249, 115, 22], [245, 184, 0], [249, 115, 22]], ac: [245, 184, 0] };
+  const banderaDe = (pais) => BANDERAS[sinTilde(pais)] || { c: ['#94A3B8', '#CBD5E1', '#94A3B8'], acento: '#94A3B8', pdf: [[148, 163, 184], [203, 213, 225], [148, 163, 184]], ac: [100, 116, 139] }; // sin país: gris neutro, para que no parezca la bandera de ninguno
 
   // ---------- Descuadres (plata que falta al cruzar cuentas) y nombre de cada proveedor ----------
   // Un descuadre se guarda en la pestaña Avances con la nota «[DESCUADRE] …»: no es plata que llegó,
