@@ -131,9 +131,13 @@
     const reciente = (r) => id === 'meta_hoy' || String(r.fecha || r.rango_desde || '') >= FIN_VIEJO; // la pauta en vivo trae su fecha: noviembre sigue contando en noviembre
     return data.filter((r) => !(esViejo(r) && reciente(r)));
   };
+  // Campañas ajenas al negocio: no cuentan en ninguna sección (gasto, campañas, fan pages ni contabilidad).
+  // Decisión de David (26 dic 2026): «Hallacas Anthony» no tiene que ver con las ventas. En las hojas y en Meta no se borra nada.
+  const CAMPANAS_EXCLUIDAS = [{ id: '120250674861570724', nombre: 'hallacas anthony' }];
+  const esExcluida = (r) => !!r && CAMPANAS_EXCLUIDAS.some((x) => String(r.campana_id || '') === x.id || String(r.campana || '').trim().toLowerCase() === x.nombre);
   const filtrarFuente = (id, data0, p) => {
     if (!Array.isArray(data0)) return data0;
-    const data = quitarViejoReciente(id, data0);
+    const data = quitarViejoReciente(id, id.startsWith('meta_') ? data0.filter((r) => !esExcluida(r)) : data0);
     if (p === 'todos') return id === 'gastos' ? data.map((g) => { const r = repartoGasto(g), ks = Object.keys(r); return ks.length === 1 && ks[0] === 'arte' ? g : { ...g, concepto: g.concepto + ' · ' + nombreReparto(g) }; }) : data;
     const camp = {}; ((crudo.meta_campanas && crudo.meta_campanas.data) || []).forEach((c) => { camp[c.campana_id] = c.campana; });
     switch (id) {
