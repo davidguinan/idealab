@@ -145,7 +145,7 @@ window.IdealabResumen = (() => {
     if (!total) { caja.append(el('p', 'ag-empty', 'No hay ventas con hora en este periodo.')); lec.append(el('span', '', '—')); return; }
     const val = (c) => (met === 'cop' ? c.cop : c.n), max = Math.max(...M.flat().map(val));
     const t = el('table', 'hm-t'), tr0 = t.createTHead().insertRow(); tr0.append(el('td'));
-    for (let h = 0; h < 24; h++) { const th = el('th', '', hc(h)); th.scope = 'col'; tr0.append(th); }
+    for (let h = 0; h < 24; h++) { const [n12, m12] = hc(h).split(' '), th = el('th', '', n12); th.append(el('small', '', m12)); th.scope = 'col'; tr0.append(th); }
     const tt = el('th', 'hm-tot', 'Total'); tt.scope = 'col'; tr0.append(tt);
     const tb = t.createTBody();
     M.forEach((fila, d) => {
