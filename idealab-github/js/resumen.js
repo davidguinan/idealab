@@ -123,26 +123,29 @@ window.IdealabResumen = (() => {
   // ---- Mapa de calor: ventas por día de la semana y hora
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const diaSem = (f) => (new Date(f + 'T12:00:00Z').getUTCDay() + 6) % 7;
-  const hh = (h) => String(h % 24).padStart(2, '0') + ':00';
+  // Hora en formato de 12 horas: 0 = 12 de la medianoche
+  const hc = (h) => ((h % 24) % 12 || 12) + (h % 24 < 12 ? ' am' : ' pm');
+  const hh = (h) => ((h % 24) % 12 || 12) + ':00 ' + (h % 24 < 12 ? 'a. m.' : 'p. m.');
   const calor = ({ p, pais, HOY, okV, mostrarTip, ocultarTip }) => {
     const caja = $('hm'), lec = $('hm-lec'), nota = $('hm-nota');
     if (!okV) { if (!caja.firstChild) caja.append(el('p', 'ag-empty', 'Cargando ventas…')); return; }
     const per = $('hm-per').value, met = $('hm-met').value;
-    const r = per === 'rango' ? p : { desde: mas(HOY, -Number(per)), hasta: mas(HOY, -1) };
-    const M = DIAS.map(() => Array.from({ length: 24 }, () => ({ n: 0, cop: 0 })));
+    // Siempre incluye el día de hoy. «Este mes» va del 1 hasta hoy y crece solo hasta el último día del mes
+    const ma = mesAntes(HOY), r = per === 'rango' ? p : per === 'mes' ? { desde: HOY.slice(0, 8) + '01', hasta: HOY } : per === 'mesant' ? { desde: ma + '-01', hasta: ma + '-' + finMes(ma) } : { desde: mas(HOY, 1 - Number(per)), hasta: HOY };
+    const M = DIAS.map(() => Array.from({ length: 24 }, () => ({ n: 0, cop: 0, dias: {} })));
     let total = 0, sinHora = 0, plata = 0;
     dash.data('ventas_cop').data.forEach((v) => {
       if (!v.valor_cop || v.sobrante || !v.fecha || v.fecha < r.desde || v.fecha > r.hasta || (pais && v.pais !== pais)) return;
       if (v.hora === null || v.hora === undefined) { sinHora += 1; return; }
-      const c = M[diaSem(v.fecha)][v.hora]; c.n += 1; c.cop += v.valor_cop; total += 1; plata += v.valor_cop;
+      const c = M[diaSem(v.fecha)][v.hora]; c.n += 1; c.cop += v.valor_cop; c.dias[v.fecha] = (c.dias[v.fecha] || 0) + 1; total += 1; plata += v.valor_cop;
     });
     const veces = DIAS.map(() => 0); for (let f = r.desde; f <= r.hasta; f = mas(f, 1)) veces[diaSem(f)] += 1;
-    nota.textContent = 'Del ' + fecha(r.desde) + ' al ' + fecha(r.hasta) + (pais ? ' · ' + pais : '') + ', por la hora registrada en la hoja de ventas.' + (new Set(veces).size > 1 ? ' En este rango unos días de la semana salen más veces que otros: compara con cuidado.' : '') + (sinHora ? ' ' + num.format(sinHora) + ' ventas sin hora no se cuentan.' : '');
+    nota.textContent = 'Del ' + fecha(r.desde) + ' al ' + fecha(r.hasta) + (r.hasta === HOY ? ' (hoy, va en curso)' : '') + (pais ? ' · ' + pais : '') + ', por la hora registrada en la hoja de ventas.' + (new Set(veces).size > 1 ? ' En este rango unos días de la semana salen más veces que otros: compara con cuidado.' : '') + (sinHora ? ' ' + num.format(sinHora) + ' ventas sin hora no se cuentan.' : '');
     caja.replaceChildren(); lec.replaceChildren(el('b', '', 'LECTURA'));
     if (!total) { caja.append(el('p', 'ag-empty', 'No hay ventas con hora en este periodo.')); lec.append(el('span', '', '—')); return; }
     const val = (c) => (met === 'cop' ? c.cop : c.n), max = Math.max(...M.flat().map(val));
     const t = el('table', 'hm-t'), tr0 = t.createTHead().insertRow(); tr0.append(el('td'));
-    for (let h = 0; h < 24; h++) { const th = el('th', '', String(h)); th.scope = 'col'; tr0.append(th); }
+    for (let h = 0; h < 24; h++) { const th = el('th', '', hc(h)); th.scope = 'col'; tr0.append(th); }
     const tt = el('th', 'hm-tot', 'Total'); tt.scope = 'col'; tr0.append(tt);
     const tb = t.createTBody();
     M.forEach((fila, d) => {
@@ -165,7 +168,10 @@ window.IdealabResumen = (() => {
     const porH = Array.from({ length: 24 }, (_, h) => M.reduce((q, f) => q + val(f[h]), 0));
     let fr = 0, fv = -1; for (let h = 0; h < 22; h++) { const s = porH[h] + porH[h + 1] + porH[h + 2]; if (s > fv) { fv = s; fr = h; } }
     const u = (x) => (met === 'cop' ? cop.format(Math.round(x)) : d1.format(x) + ' ventas');
-    lec.append(el('span', '', 'El momento más fuerte es ' + DIAS[best.d].toLowerCase() + ' de ' + hh(best.h) + ' a ' + hh(best.h + 1) + ' (' + num.format(best.c.n) + ' ventas, ' + cop.format(best.c.cop) + '). El mejor día es ' + DIAS[dm].toLowerCase() + ', con ' + u(prom[dm]) + ' en promedio. De ' + hh(fr) + ' a ' + hh(fr + 3) + ' entra el ' + num.format((fv / (met === 'cop' ? plata : total)) * 100) + ' % de ' + (met === 'cop' ? 'la facturación.' : 'las ventas.') + (total < 50 ? ' Son pocas ventas todavía: tómalo como una pista, no como una regla.' : '')));
+    // Si casi todo ese pico salió de un solo día, no es una costumbre de los clientes: se avisa
+    const pico = Object.entries(best.c.dias).sort((a, b) => b[1] - a[1])[0];
+    const unSolo = best.c.n >= 5 && veces[best.d] > 1 && pico[1] / best.c.n >= 0.6 ? ' Ojo: ' + num.format(pico[1]) + ' de esas ventas fueron solo el ' + fecha(pico[0]) + ', así que no es algo de todas las semanas.' : '';
+    lec.append(el('span', '', 'El momento más fuerte es ' + DIAS[best.d].toLowerCase() + ' de ' + hh(best.h) + ' a ' + hh(best.h + 1) + ' (' + num.format(best.c.n) + ' ventas, ' + cop.format(best.c.cop) + ').' + unSolo + ' El mejor día es ' + DIAS[dm].toLowerCase() + ', con ' + u(prom[dm]) + ' en promedio. De ' + hh(fr) + ' a ' + hh(fr + 3) + ' entra el ' + num.format((fv / (met === 'cop' ? plata : total)) * 100) + ' % de ' + (met === 'cop' ? 'la facturación.' : 'las ventas.') + (total < 50 ? ' Son pocas ventas todavía: tómalo como una pista, no como una regla.' : '')));
   };
 
   // ---- Simple / Avanzado
