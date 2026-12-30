@@ -96,6 +96,7 @@
     if (v === 'boda' && window.idealabBoda) window.idealabBoda.abrir();
     if (v === 'analitica' && window.idealabAnalitica) window.idealabAnalitica.abrir();
     dash.setLink(v);
+    document.dispatchEvent(new CustomEvent('idealab-vista', { detail: v }));
     dibujar();
   };
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) mostrar(b.dataset.v); });
@@ -133,8 +134,8 @@
   const fallaEn = (el, ids) => {
     const st = ids.map((id) => dash.data(id).status);
     if (st.includes('error') || st.includes('connect') || st.includes('declined')) { el.replaceChildren(); el.classList.remove('dash-skeleton'); const d = document.createElement('div'); d.className = 'ag-fail'; d.textContent = st.includes('connect') ? 'Falta conectar la fuente' : 'No cargó'; el.appendChild(d); return 'fail'; }
-    if (st.some((s) => s !== 'ok')) { el.replaceChildren(); el.classList.add('dash-skeleton'); return 'loading'; }
-    el.classList.remove('dash-skeleton');
+    if (st.some((s) => s !== 'ok')) { if (el.offsetHeight) el.style.minHeight = el.offsetHeight + 'px'; el.replaceChildren(); el.classList.add('dash-skeleton'); return 'loading'; }
+    el.classList.remove('dash-skeleton'); el.style.minHeight = '';
     return 'ok';
   };
   const tabla = (t, cols, filas, opts = {}) => {
@@ -157,17 +158,6 @@
   };
   const pill = (txt) => { const s = document.createElement('span'); s.className = 'ag-pill r-' + String(txt || 'Sin').split(' ')[0]; s.textContent = txt || '—'; return s; };
 
-  // ---------- Anillos ----------
-  const anillo = (svg, frac, color, texto, sub) => {
-    svg.replaceChildren();
-    const mk = (tag, at) => { const e = document.createElementNS(SVGNS, tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); return e; };
-    mk('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: tc('rgba(255,255,255,.08)'), 'stroke-width': 9 });
-    const L = 2 * Math.PI * 40, f = Math.max(0, Math.min(1, frac || 0));
-    mk('circle', { cx: 50, cy: 50, r: 40, fill: 'none', stroke: color, 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-dasharray': (L * f) + ' ' + L, transform: 'rotate(-90 50 50)', style: 'filter: drop-shadow(0 0 6px ' + color + '66)' });
-    const t = mk('text', { x: 50, y: 52, 'text-anchor': 'middle', fill: tc('#E8EDF7'), 'font-size': 16, 'font-weight': 600 }); t.textContent = texto;
-    const s2 = mk('text', { x: 50, y: 66, 'text-anchor': 'middle', fill: tc('#8D9AB3'), 'font-size': 8 }); s2.textContent = sub;
-  };
-
   // ---------- Gráfico día a día (claro) ----------
   // Arriba: lo que entró (ventas) junto a lo que costó (pauta con IVA), en pesos y con un solo eje.
   //         Encima de cada día, la utilidad del día (+ verde / − roja).
@@ -182,7 +172,7 @@
     });
     const W = Math.max(caja.clientWidth, 300);
     const H1 = alto || 280, H2 = 132, GAP = 20, H = H1 + GAP + H2;
-    const m = { t: 26, r: 16, b: 26, l: 66 };
+    const angosto = W < 480, m = { t: 26, r: angosto ? 30 : 66, b: 26, l: 66 };
     const svg = d3.select(caja).append('svg').attr('width', '100%').attr('viewBox', [0, 0, W, H]);
     const x = d3.scaleBand(dias.map((d) => d.fecha), [m.l, W - m.r]).padding(0.22);
     const paso = x.step(), cabe = paso >= 34, cabeR = paso >= 30;
@@ -224,7 +214,9 @@
     const y2 = d3.scaleLinear([0, rmax * (cabeR ? 1.12 : 1)], [b2, t2 + 14]).nice();
     svg.append('text').attr('x', m.l).attr('y', t2 + 4).attr('fill', muted).attr('font-size', 11).attr('font-weight', 600).text('ROAS del día (ventas ÷ pauta con IVA)');
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).tickValues([0, 1.1, 2].filter((v) => v <= y2.domain()[1])).tickFormat((v) => (v === 2 ? 'meta 2,0' : v === 1.1 ? 'apagar 1,1' : '0')).tickSize(0).tickPadding(8)).attr('font-size', null).attr('font-family', null).call((g) => g.select('.domain').remove()).call((g) => g.selectAll('text').attr('style', (v) => (v === 2 ? 'fill:#A3E635' : v === 1.1 ? 'fill:#FB7185' : '')));
-    [[2, '#A3E635'], [1.1, '#FB7185']].forEach(([v, c]) => svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(v)).attr('y2', y2(v)).attr('stroke', c).attr('stroke-opacity', 0.45).attr('stroke-dasharray', '4 4'));
+    // Empate (1,0): lo que entró es igual a lo que costó la pauta. Va rotulado a la derecha para no chocar con «apagar 1,1»
+    svg.append('text').attr('x', W - m.r + 6).attr('y', y2(1) + 4).attr('font-size', 11).attr('style', 'fill:' + tc('#E8EDF7')).text(angosto ? '1,0' : 'empate 1,0');
+    [[2, '#A3E635'], [1.1, '#FB7185'], [1, tc('#E8EDF7')]].forEach(([v, c]) => svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y2(v)).attr('y2', y2(v)).attr('stroke', c).attr('stroke-opacity', 0.45).attr('stroke-dasharray', '4 4'));
     svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', b2).attr('y2', b2).attr('stroke', linea0);
     const colR = (r) => (r >= 2 ? '#A3E635' : r <= 1.1 ? '#FB7185' : tc('#E8EDF7'));
     const cxOf = (d) => x(d.fecha) + x.bandwidth() / 2;
@@ -354,8 +346,10 @@
       $('k-fact-loc-v').textContent = fLocal(sel.ventas_local, sel.moneda);
       $('k-fact-tasa').textContent = sel.tasa ? 'Tasa usada: 1 ' + sel.moneda + ' = ' + fTasa(sel.tasa) + ' COP' + (sel.tasa_real ? ' (hoja ' + fTasa(sel.tasa_real) + ' − ' + num.format(sel.colchon_tasa) + '%)' : '') : 'Sin tasa para ' + sel.moneda + ' en la pestaña Tasas';
     }
-    anillo($('ring-margen'), sel && sel.margen !== null ? sel.margen / 100 : 0, '#2DD4BF', sel && sel.margen !== null ? num.format(sel.margen) + '%' : '—', 'margen');
-    anillo($('ring-roas'), sel && sel.roas !== null ? sel.roas / 2 : 0, '#F5B800', sel && sel.roas !== null ? num.format(Math.min(999, (sel.roas / 2) * 100)) + '%' : '—', 'de la meta');
+    $('k-margen').textContent = 'ventas − pauta con IVA' + (okR && sel && sel.margen !== null ? ' · margen ' + num.format(sel.margen) + ' %' : '');
+    // Si se cambió el rango y aún no llega lo de Meta, las cifras en pantalla son del rango anterior: se atenúan hasta que lleguen
+    const pr = dash.params();
+    window.IdealabResumen.pintar({ p: pr, pais: paisSel, HOY, okR, okV: dash.data('ventas_cop').status === 'ok', sel, rangoTxt, mostrarTip, ocultarTip, espera: okR && !!filas.length && (filas[0].desde !== pr.desde || filas[0].hasta !== pr.hasta) });
 
     // Combo
     const caja = $('combo');
@@ -3855,7 +3849,9 @@
   const pintarTema = () => { const claro = document.documentElement.dataset.tema === 'claro'; $('tema-btn').title = claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = claro ? '#F3F5FA' : '#0A1120'; };
   $('tema-btn').addEventListener('click', () => { const nuevo = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; document.documentElement.dataset.tema = nuevo; try { localStorage.setItem('idealab_tema', nuevo); } catch (e) {} pintarTema(); dibujar(); });
   pintarTema();
-  const ini = (location.hash || '').slice(1);
+  const ini = (location.hash || '').slice(1).replace(/^ver-/, ''); // «ver-» evita que el navegador baje solo hasta la sección al abrir
   window.idealabIrA = mostrar;
-  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'config'].includes(ini) ? ini : 'resumen');
+  window.idealabRedibujar = dibujar;
+  window.IdealabResumen.iniciar();
+  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'analitica', 'notas', 'boda', 'config'].includes(ini) ? ini : 'resumen');
 })();

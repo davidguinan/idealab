@@ -204,6 +204,13 @@
     if (/a\.?\s?m/i.test(s) && h === 12) h = 0;
     return h >= 0 && h < 24 ? h : null;
   };
+  // Minuto del día (0–1439) de la venta, para comparar «ayer a esta misma hora»
+  const leerMinuto = (texto) => {
+    const h = leerHora(texto); if (h === null) return null;
+    const s = String(texto || '').trim();
+    if (/T\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/.test(s)) return h * 60 + new Date(s).getUTCMinutes();
+    const m = s.match(/\d{1,2}:(\d{2})/); return m ? h * 60 + Number(m[1]) : null;
+  };
   const leerValor = (texto) => {
     // Primero se quita el símbolo o el texto con su punto («S/. 15.50», «15.50 soles.»), para que ese punto no se lea como de miles
     let s = String(texto || '').replace(/[a-zñ$\/]+\s*\.?/gi, ' ').replace(/[.,\s]+$/, '').replace(/[^\d.,-]/g, '');
@@ -253,7 +260,7 @@
       catch (e) { fijar(id, { status: 'error', data: [], message: String(e.message || e) }); errs.push('Pestaña ' + h + ': ' + (e.message || e)); }
     });
     const prods = estado.paises.status === 'ok' ? estado.paises.data : [];
-    fijar('ventas', { status: 'ok', data: (j.ventas || []).map((v, i) => ({ hoja: v.hoja, fila: v.fila || i + 2, producto: v.producto, pais: v.pais, moneda: v.moneda, fecha: leerFecha(v.fecha), hora: leerHora(v.fecha), valor_local: leerValor(v.valor), valor_dudoso: typeof v.valor === 'string' && /^\s*\d{1,3}(,\d{3})+\s*$/.test(v.valor) ? v.valor.trim() : '', ad_id: String(v.ad_id || '').length >= 10 ? String(v.ad_id) : '', sobrante: /^\s*sobrante\s*$/i.test(String(v.nombre || '')) })) });
+    fijar('ventas', { status: 'ok', data: (j.ventas || []).map((v, i) => ({ hoja: v.hoja, fila: v.fila || i + 2, producto: v.producto, pais: v.pais, moneda: v.moneda, fecha: leerFecha(v.fecha), hora: leerHora(v.fecha), minuto: leerMinuto(v.fecha), valor_local: leerValor(v.valor), valor_dudoso: typeof v.valor === 'string' && /^\s*\d{1,3}(,\d{3})+\s*$/.test(v.valor) ? v.valor.trim() : '', ad_id: String(v.ad_id || '').length >= 10 ? String(v.ad_id) : '', sobrante: /^\s*sobrante\s*$/i.test(String(v.nombre || '')) })) });
     fijar('meta_rango', { status: 'ok', data: filasMeta(j.meta.rango).rows });
     fijar('meta_hoy', { status: 'ok', data: filasMeta(j.meta.hoy).rows });
     if (!crudo.meta_vivo) fijar('meta_vivo', { status: 'ok', data: [] });
@@ -565,7 +572,7 @@
     // Cambia en memoria una fuente que se acaba de guardar en la hoja (sin volver a traer todo del servidor) y recalcula
     parchar: (id, fn) => { const s = crudo[id] || estado[id]; if (!s || s.status !== 'ok') return false; fijar(id, { ...s, data: fn(s.data.map((r) => ({ ...r }))) }); calcular(); return true; },
     refresh: (id) => { clearTimeout(window.dash._r); window.dash._r = setTimeout(rolActual() === 'creativos' || id === 'creativos' ? cargarCreativos : cargar, 150); },
-    setLink: (n) => { try { history.replaceState(null, '', '#' + n); } catch (e) {} },
+    setLink: (n) => { try { history.replaceState(null, '', '#ver-' + n); } catch (e) {} },
     colors: ['#F5B800', '#2DD4BF', '#60A5FA', '#FB7185', '#A3E635', '#C084FC', '#F97316', '#E8EDF7'],
   };
 
