@@ -90,7 +90,7 @@
     if (window.idealabProducto) window.idealabProducto.vista(v);
     document.querySelectorAll('[data-vista]').forEach((s) => { s.hidden = s.dataset.vista !== v; });
     document.querySelectorAll('#nav button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'boda' || v === 'analitica' ? 'none' : '';
+    $('rango').style.display = v === 'contabilidad' || v === 'config' || v === 'paginas' || v === 'numeros' || v === 'creativos' || v === 'notas' || v === 'boda' || v === 'analitica' || v === 'dia' ? 'none' : '';
     if (v === 'notas' && window.idealabNotas) window.idealabNotas.abrir();
     if (window.idealabNotas && window.idealabNotas.vista) window.idealabNotas.vista(v);
     if (v === 'boda' && window.idealabBoda) window.idealabBoda.abrir();
@@ -1041,6 +1041,14 @@
       return false;
     } });
   }
+  // Como en los bots de Ares: primero lo que tiene problema, luego lo que está pautando y al final lo demás
+  const numerosOrden = (l) => {
+    const r = (f) => { const p = window.idealabNumProblema(f); return p && p.niv === 'rojo' ? 0 : p && p.niv === 'ambar' ? 1 : f.pautando ? 2 : f.estado === 'CALENTAMIENTO' ? 3 : f.estado === 'BLOQUEADO' ? 5 : 4; };
+    const mal = l.filter((f) => r(f) < 2).length, res = $('num-res'), n = (k, v) => { const s = document.createElement('span'); const b = document.createElement('b'); b.textContent = num.format(v); s.append(b, ' ' + k); return s; };
+    const a = n('por revisar', mal); if (mal) a.className = 'ag-neg';
+    res.replaceChildren(n(l.length === 1 ? 'número' : 'números', l.length), n('pautando', l.filter((f) => f.pautando).length), n('en calentamiento', l.filter((f) => f.estado === 'CALENTAMIENTO').length), n('sin uso', l.filter((f) => f.estado === 'SIN USO').length), a);
+    return l.slice().sort((x, y) => r(x) - r(y) || String(x.codigo).localeCompare(String(y.codigo), 'es', { numeric: true }));
+  };
   function dibujarPaginas() {
     const P = dash.data('paginas_uso');
     try { dibujarPixeles(); } catch (e) { console.error(e); }
@@ -1100,8 +1108,9 @@
     $('numeros-vacio').hidden = N.data.length > 0;
     if (!enEdicion) { $('n-codigo').value = siguienteCodigo(); if (!$('n-inicio').value) $('n-inicio').value = HOY; }
     dibujarMsgCampanas(); dibujarMsgDias();
-    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['operador', 'Operador'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], N.data, {
+    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['operador', 'Operador'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], numerosOrden(N.data), {
       key: 'codigo',
+      rowClass: (f) => { const p = window.idealabNumProblema(f); return p ? 'num-' + p.niv : ''; },
       celda: (td, c, f) => {
         if (c === 'producto') {
           const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Producto de ' + f.codigo);
@@ -1127,6 +1136,7 @@
           });
           td.appendChild(se); return true;
         }
+        if (c === 'codigo') { const p = window.idealabNumProblema(f), b = document.createElement('b'); b.textContent = f.codigo; td.appendChild(b); if (p && p.niv !== 'gris') { const d = document.createElement('div'); d.className = 'num-por'; d.textContent = p.t; td.appendChild(d); } return true; }
         if (c === 'estado') {
           const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.estado === 'ACTIVO' ? 'r-Escalar' : f.estado === 'CALENTAMIENTO' ? 'r-Mantener' : f.estado === 'BLOQUEADO' ? 'r-Apagar' : 'r-Sin'); sp.textContent = f.estado || '—'; td.appendChild(sp);
           const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'margin-left:6px;padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Cambiar estado de ' + f.codigo);
@@ -3848,7 +3858,7 @@
   // El modo claro / oscuro se elige en el menú del usuario (js/usuario.js)
   const ini = (location.hash || '').slice(1).replace(/^ver-/, ''); // «ver-» evita que el navegador baje solo hasta la sección al abrir
   window.idealabIrA = mostrar;
-  window.idealabRedibujar = dibujar;
+  window.idealabRedibujar = dibujar; window.idealabRegla = reglaDavid; window.idealabFacturasPend = pendientesTodos;
   window.IdealabResumen.iniciar();
-  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'paginas', 'numeros', 'creativos', 'contabilidad', 'analitica', 'notas', 'boda', 'config'].includes(ini) ? ini : 'resumen');
+  mostrar(['inicio', 'resumen', 'campanas', 'graficas', 'dia', 'paginas', 'numeros', 'creativos', 'contabilidad', 'analitica', 'notas', 'boda', 'config'].includes(ini) ? ini : 'resumen');
 })();

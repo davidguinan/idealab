@@ -35,6 +35,7 @@
     const pend = tareas.filter((t) => !t.hecho && paraMi(t)).length;
     $('nt-cnt').textContent = pend ? String(pend) : ''; $('ntf-n').textContent = pend ? String(pend > 99 ? '99+' : pend) : '';
     pintarTareas(); pintarApuntes();
+    document.dispatchEvent(new Event('idealab-tareas'));
   }
   function pintarTareas() {
     const L = $('nt-lista'); L.replaceChildren();
@@ -189,6 +190,7 @@
 
   window.idealabNotas = {
     abrir: recargar,
+    pendientes: () => tareas.filter((t) => !t.hecho && paraMi(t)),
     vista: (v) => { vistaAct = v; sincronizar(); },
   };
 })();

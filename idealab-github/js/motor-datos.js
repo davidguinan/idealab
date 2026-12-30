@@ -45,7 +45,7 @@
   let productoCr = ['todos', ...PRODS_CR].includes(LS.get('idealab_producto_cr')) ? LS.get('idealab_producto_cr') : 'arte'; // en Creativos, «todos» = Global
   let vistaProd = 'inicio';
   // Fan pages y Números no se filtran por producto: cada número y página ya trae su campo «Producto»
-  const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'contabilidad'];
+  const VISTAS_PROD = ['resumen', 'campanas', 'graficas', 'dia', 'contabilidad'];
   const efectivo = () => (vistaProd === 'creativos' ? productoCr : VISTAS_PROD.includes(vistaProd) ? producto : 'todos');
   // Devo = solo lo que dice DEVO. Lo viejo de Peque (PEQ/PEQUE, la cuenta PEQUE, «Devocional niños») ya no es Devo:
   // queda como 'viejo', que solo suma en «Global» (no aparece en las pestañas Arte, Devo ni Hilo).
@@ -107,6 +107,8 @@
   };
   // La misma clasificación para cualquier pantalla (Creativos → Histórico, etc.): por nombre de campaña Y por cuenta
   window.idealabProdCampana = (r) => prodCamp(r || {}, (r && r.campana) || '');
+  // Producto de una venta: por el producto de su fila y, si no lo dice, por el nombre de su pestaña
+  window.idealabProdVenta = (v) => { const a = prodDeProd(v.producto); return a !== 'arte' ? a : prodDeProd(v.hoja); };
   const pctCompartidoPeque = () => {
     const C = crudo.config ? crudo.config.data : [];
     const f = (C || []).find((c) => c.tipo === 'porcentaje' && /compartid/i.test(c.parametro));
@@ -473,6 +475,7 @@
       const cu = j && j.cuadre;
       if (cu && !cu.ok) (cu.problemas || []).filter((p) => !/^Filas de ventas|posible\(s\) venta/.test(p)).forEach((p) => msgs.push('Cuadre del ' + cu.dia + ': ' + p));
     } catch (e) {}
+    window.idealabAvisosDatos = msgs; // uno por uno, para la barra de avisos y «Calidad de los datos»
     el.hidden = !msgs.length;
     el.textContent = msgs.length ? '⚠ ' + msgs.join(' · ') : '';
     try { document.dispatchEvent(new Event('idealab-datos')); } catch (e) {}
@@ -503,7 +506,7 @@
       window.idealabVivoRango = { desde, hasta: ayer }; window.idealabVivoListo = true; window.idealabVivoOk = true;
       fijar('meta_vivo', { status: 'ok', data: filasMeta(filas).rows.filter((r) => r.moneda === 'COP' && r.fecha) });
       calcular();
-    } catch (e) { window.idealabVivoListo = true; window.idealabVivoOk = false; calcular(); console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
+    } catch (e) { window.idealabVivoListo = true; window.idealabVivoOk = false; (window.idealabAvisosDatos = window.idealabAvisosDatos || []).push('No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): se usa la guardada, que puede quedar unos pesos corta. Toca «Actualizar datos».'); calcular(); console.warn('pauta en vivo', e); const el = document.getElementById('aviso-datos'); if (el) { el.hidden = false; el.textContent = (el.textContent ? el.textContent + ' · ' : '⚠ ') + 'No se pudo traer la pauta en vivo de Meta (' + (e.message || e) + '): Contabilidad usa Meta_diario, que puede quedar unos pesos corto. Toca «Actualizar datos».'; } }
     vivoPidiendo = false;
   };
 

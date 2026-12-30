@@ -120,6 +120,23 @@ window.IdealabResumen = (() => {
     return pon('no', 'No, vas perdiendo ' + cop.format(Math.abs(sel.ganancia)), porMil + ' Para empatar faltan ' + cop.format(Math.abs(sel.ganancia)) + ' en ventas.' + nota + ojo);
   };
 
+  // ---- ¿De dónde salieron las ventas? Anuncios que pautaron en el periodo, anuncios de antes y sin anuncio (ORDER)
+  const origen = ({ p, pais }, ok) => {
+    const b = $('or-barra'), l = $('or-l'); if (!ok) return;
+    const act = new Set(dash.data('meta_dias').data.filter((r) => r.fecha >= p.desde && r.fecha <= p.hasta && r.gasto > 0).map((r) => r.ad_id));
+    const G = [['a', 'Anuncios de este periodo'], ['b', 'Anuncios que ya no pautaban'], ['c', 'Sin anuncio (ORDER)']].map(([k, n]) => ({ k, n, v: 0, cop: 0 })); let sob = 0;
+    dash.data('ventas_cop').data.forEach((v) => {
+      if (!v.valor_cop || !v.fecha || v.fecha < p.desde || v.fecha > p.hasta || (pais && v.pais !== pais)) return;
+      if (v.sobrante) { sob += v.valor_cop; return; }
+      const g = G[!v.ad_id ? 2 : act.has(v.ad_id) ? 0 : 1]; g.v += 1; g.cop += v.valor_cop;
+    });
+    const tot = G.reduce((a, g) => a + g.v, 0);
+    $('or-n').textContent = tot ? num.format(tot) + (tot === 1 ? ' venta' : ' ventas') + ' · ' + cop.format(G.reduce((a, g) => a + g.cop, 0)) : 'Sin ventas en este periodo';
+    b.replaceChildren(...(tot ? G.filter((g) => g.v).map((g) => { const e = el('i', 'or-' + g.k, g.v / tot >= 0.07 ? d1.format((g.v / tot) * 100) + ' %' : ''); e.style.flexGrow = g.v; e.title = g.n + ': ' + num.format(g.v); return e; }) : []));
+    l.replaceChildren(...G.map((g) => { const e = el('div'); e.append(el('i', 'or-' + g.k), el('span', '', g.n), el('b', '', num.format(g.v) + (tot ? ' · ' + d1.format((g.v / tot) * 100) + ' %' : '')), el('small', '', cop.format(g.cop))); return e; }));
+    $('or-s').textContent = sob ? 'Además entraron ' + cop.format(sob) + ' de sobrantes, que no cuentan como venta.' : '';
+  };
+
   // ---- Mapa de calor: ventas por día de la semana y hora
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const diaSem = (f) => (new Date(f + 'T12:00:00Z').getUTCDay() + 6) % 7;
@@ -192,7 +209,8 @@ window.IdealabResumen = (() => {
     const tk = $('k-ticket'), okT = !!(x.okR && x.sel && x.okV);
     const T = act || (okT && !x.espera ? totales(x.p, x.pais) : null);
     tk.classList.toggle('dash-skeleton', !okT); if (T) tk.textContent = txt('ticket', T.ticket); else if (!okT) tk.textContent = '—';
+    origen(x, okT);
     calor(x);
   };
-  return { iniciar, pintar, _prueba: { anterior, totales } };
+  return { iniciar, pintar, util: { totales, pautaCompleta, minutoDatos, mas, txt, DE_VENTAS } };
 })();

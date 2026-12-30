@@ -9,6 +9,7 @@
   const texto = (v) => { const b = boton(v); return b ? b.querySelector('span').textContent : ''; };
   const SUB = {
     resumen: 'Lo esencial de tu negocio en el periodo elegido.',
+    dia: 'Lo que pasó en un día, de principio a fin.',
     contabilidad: 'Cierres, reparto, proveedores, gastos y caja.',
     creativos: 'Imágenes y videos con su código y su rendimiento.',
     paginas: 'Tus páginas, su pixel y cuáles están pautando.',

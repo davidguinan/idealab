@@ -1,4 +1,4 @@
-/* Analítica · agentes de IdeaLab (Luis, Paula, José y Gaby)
+/* Analítica · agentes de IdeaLab (Luis, José y Gaby)
    Cada agente es una tarea programada de Claude que lee datos y deja su informe en la pestaña «Agentes» del servidor.
    Aquí se leen, se piden informes a pedido y se les deja retroalimentación (la leen en su próxima tarea y la guardan en su memoria). */
 (function () {
@@ -16,17 +16,6 @@
         'Separa el producto principal de los ORDER (ventas sin anuncio) y dice qué porcentaje es cada uno.',
         'Detecta ventas repetidas: mismo número y nombre con menos de 1 minuto de diferencia.',
         'En el cierre de las 9 p. m. compara el día con el anterior: si las ventas subieron o bajaron.',
-      ],
-    },
-    paula: {
-      nombre: 'Paula', pestana: 'Vexxa', rol: 'Analista de flujos y ventas de Vexxa',
-      fuente: 'Vexxa: mensajes, disparadores, flujos, ejecuciones y ventas', horario: '6:30 a. m., 12:30 p. m., 6:30 p. m. y 9:30 p. m., y cuando David se lo pide',
-      tareas: [
-        'Revisa que a cada mensaje con la frase clave de un flujo le haya arrancado ese flujo, y avisa a qué números no les arrancó.',
-        'Mira dónde se quedan las personas dentro de cada flujo.',
-        'Cuenta cuántos entraron a los flujos, por qué bot (línea) y de qué países.',
-        'Cuenta cuántos compraron, de qué países y qué productos.',
-        'Si David se lo pide, aplica sus observaciones en Vexxa (cambios en flujos) o envía flujos a los números que él indique.',
       ],
     },
     jose: {
@@ -60,7 +49,7 @@
       ],
     },
   };
-  const ORDEN = ['luis', 'paula', 'jose', 'gaby'];
+  const ORDEN = ['luis', 'jose', 'gaby'];
   // Retroalimentación rápida: cada botón agrega una frase al cuadro (se puede completar antes de guardar)
   const RAPIDA = [['👍 Bien así', 'Bien así, sigue igual.'], ['✂️ Muy largo', 'Muy largo: resume más y deja solo lo importante.'], ['➖ Sobra', 'Sobra: '], ['➕ Falta', 'Falta: '], ['⭐ Esto sí importa', 'Esto sí importa, dale prioridad: ']];
 
@@ -104,7 +93,7 @@
   const ESTADO = { ok: 'Sin novedad', alerta: 'Para revisar', error: 'No pudo trabajar' };
 
   // ---- Mismo corte de datos: el informe y el dashboard tienen que mirar la misma foto
-  // Luis y Gaby (y Paula) anotan en datos.corte la hora hasta la que leyeron. Si el dashboard que tienes abierto
+  // Luis y Gaby anotan en datos.corte la hora hasta la que leyeron. Si el dashboard que tienes abierto
   // es más viejo que el informe, los números no van a coincidir: se avisa y se actualiza solo una vez.
   const USA_DASH = { luis: true, gaby: true };
   const horaDash = () => {
