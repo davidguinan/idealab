@@ -78,7 +78,7 @@
     .ag-aviso-datos .av-ver { margin-left: 6px; text-decoration: underline; white-space: nowrap; font-weight: 600; }
     .avd { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 16px; background: rgba(5,9,18,.6); backdrop-filter: blur(3px); }
     .avd[hidden] { display: none; }
-    .avd-box { width: min(860px, 100%); max-height: 86vh; overflow: auto; background: var(--ag-panel, #0F1729); color: var(--ag-fg, #E8EDF7); border: 1px solid rgba(251,191,36,.35); border-radius: 14px; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+    .avd-box { width: min(860px, 100%); max-height: 86vh; overflow: auto; background: var(--ag-panel, #26292E); color: var(--ag-fg, #E8EDF7); border: 1px solid rgba(251,191,36,.35); border-radius: 14px; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
     .avd-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
     .avd-cab h3 { margin: 0; font-size: 16px; }
     .avd-x { background: none; border: 1px solid rgba(141,154,179,.4); color: inherit; border-radius: 8px; padding: 4px 10px; cursor: pointer; font: inherit; }

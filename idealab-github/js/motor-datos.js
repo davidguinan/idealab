@@ -6,7 +6,7 @@
   // Con menos de 20.000 de gasto y sin llegar a 2 todavía no hay datos suficientes.
   window.idealabReglaRango = (roas, gasto) => { const R = window.IDEALAB_REGLAS; return gasto < 20000 && (roas === null || roas < R.ROAS_META) ? 'Datos insuficientes' : roas >= R.ROAS_META ? 'Escalar' : roas > R.ROAS_APAGAR ? 'Mantener' : 'Apagar'; };
   // Tema: oscuro por defecto; cada persona puede dejarlo en claro (se recuerda en este dispositivo)
-  try { document.documentElement.dataset.tema = localStorage.getItem('idealab_tema') === 'claro' ? 'claro' : 'oscuro'; } catch (e) { document.documentElement.dataset.tema = 'oscuro'; }
+  try { document.documentElement.dataset.tema = ((t) => (t === 'claro' || (t === 'sistema' && matchMedia('(prefers-color-scheme: light)').matches) ? 'claro' : 'oscuro'))(localStorage.getItem('idealab_tema')); } catch (e) { document.documentElement.dataset.tema = 'oscuro'; }
   // Colores fijos de las gráficas, ajustados al tema
   window.tc = (c) => {
     if (document.documentElement.dataset.tema !== 'claro') return c;

@@ -3845,10 +3845,7 @@
     }).catch((e) => console.warn('Logo 3D: se usa la versión por capas', e));
   })();
   dash.onData(dibujar);
-  // Modo claro / oscuro
-  const pintarTema = () => { const claro = document.documentElement.dataset.tema === 'claro'; $('tema-btn').title = claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = claro ? '#F3F5FA' : '#0A1120'; };
-  $('tema-btn').addEventListener('click', () => { const nuevo = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; document.documentElement.dataset.tema = nuevo; try { localStorage.setItem('idealab_tema', nuevo); } catch (e) {} pintarTema(); dibujar(); });
-  pintarTema();
+  // El modo claro / oscuro se elige en el menú del usuario (js/usuario.js)
   const ini = (location.hash || '').slice(1).replace(/^ver-/, ''); // «ver-» evita que el navegador baje solo hasta la sección al abrir
   window.idealabIrA = mostrar;
   window.idealabRedibujar = dibujar;
