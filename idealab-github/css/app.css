@@ -979,3 +979,9 @@ tr.num-ab td { border-bottom-color: transparent; } .num-det td { white-space: no
 html[data-tema="claro"] { color-scheme: light; }
 @media (max-width: 640px) { #t-numeros { font-size: 12px; } #t-numeros th, #t-numeros td { padding-left: 3px; padding-right: 3px; } #t-numeros td { white-space: normal; } #t-numeros .num-b { gap: 6px; white-space: nowrap; } #t-numeros .ag-pill { padding: 2px 6px; font-size: 10.5px; } #t-numeros .ag-pill::before { display: none; } }
 @media (min-width: 861px) { .ag-brand { flex: none; } [data-menu="mini"] .ag-brand { height: auto; min-height: 0; max-height: none; } }
+/* Números: cinco columnas iguales; el detalle usa las mismas cinco para que todo quede alineado */
+#t-numeros { table-layout: fixed; width: 100%; } #t-numeros th, #t-numeros td { width: 20%; text-align: left; }
+#t-numeros .num-det td { padding: 6px 0 16px; } #t-numeros .num-det td > p, #t-numeros .num-det td > div:not(.num-g) { padding: 0 10px; } #t-numeros .num-g { gap: 14px 0; grid-template-columns: repeat(5, minmax(0, 1fr)); } #t-numeros .num-g > div { padding: 0 10px; min-width: 0; }
+@media (max-width: 900px) { #t-numeros .num-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { #t-numeros th:nth-child(1) { width: 17%; } #t-numeros th:nth-child(2) { width: 22%; } #t-numeros th:nth-child(3) { width: 29%; } #t-numeros th:nth-child(4) { width: 17%; } #t-numeros th:nth-child(5) { width: 15%; } #t-numeros td { overflow-wrap: anywhere; } #t-numeros .num-det td > p, #t-numeros .num-det td > div:not(.num-g), #t-numeros .num-g > div { padding: 0 4px; } }
+@media (max-width: 640px) { #t-numeros .ag-pill { white-space: nowrap; overflow-wrap: normal; padding: 2px 5px; font-size: 10px; } #t-numeros th { font-size: 9.5px; overflow-wrap: normal; } }

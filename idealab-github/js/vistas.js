@@ -1171,7 +1171,7 @@
         const r = tb.insertRow(); r.className = 'num-det'; const td = r.insertCell(); td.colSpan = 5;
         const p = window.idealabNumProblema(f); if (p && p.niv !== 'gris') { const d = document.createElement('p'); d.className = 'num-por num-' + p.niv; d.textContent = p.t; td.appendChild(d); }
         const g = document.createElement('div'); g.className = 'num-g';
-        [['producto', 'Producto'], ['estado', 'Cambiar estado'], ['celular', 'Celular'], ['operador', 'Operador'], ['portafolio', 'Portafolio'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['campanas', 'Campañas'], ['nota', 'Nota']].forEach(([c, n]) => { if (c === 'nota' && !f.nota) return; const d = document.createElement('div'), l = document.createElement('small'), v = document.createElement('div'); l.textContent = n; dato(v, c, f); if (c === 'campanas') d.className = 'ancho'; d.append(l, v); g.appendChild(d); });
+        [['producto', 'Producto'], ['estado', 'Cambiar estado'], ['celular', 'Celular'], ['operador', 'Operador'], ['portafolio', 'Portafolio'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['campanas', 'Campañas activas'], ['nota', 'Nota']].forEach(([c, n]) => { if (c === 'nota' && !f.nota) return; const d = document.createElement('div'), l = document.createElement('small'), v = document.createElement('div'); l.textContent = n; if (c === 'campanas') v.textContent = String(f.campanas || '').split(',').filter((x) => x.trim() && x.trim() !== '—').length; else dato(v, c, f); if (c === 'nota') d.className = 'ancho'; d.append(l, v); g.appendChild(d); });
         td.appendChild(g); const e = document.createElement('div'); dato(e, 'editar', f); e.firstChild.className = 'ag-btn'; e.firstChild.textContent = 'Editar datos'; td.appendChild(e);
       },
     });
