@@ -358,10 +358,14 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
     <section class="ag-vista" id="numeros" data-vista="numeros" hidden>
       <div class="ag-card">
         <h2>Números de WhatsApp (bots)</h2>
+        <p class="ag-note">Toca un bot para ver y cambiar el resto de su información.</p>
+        <details class="num-ay"><summary>Cómo funcionan los códigos y los estados</summary>
         <p class="ag-note">El <b>código</b> se asigna solo y es el mismo conteo para los dos productos: B1, B2, B3… En <b>Producto</b> eliges si el número es de Arte, de Devo, de Hilo o de todos los productos; lo puedes cambiar cuando quieras, por ejemplo si un bot de Arte queda libre y lo pasas a Devo. Aquí ves todos los números juntos, sin importar el producto. Un número nuevo entra en <b>CALENTAMIENTO</b>. El estado cambia solo: pasa a <b>ACTIVO</b> cuando Meta tiene anuncios activos que mandan a ese número y a <b>SIN USO</b> cuando se apagan. La fan page y las campañas donde se pauta también salen solas de Meta. PAUSADO y BLOQUEADO los pones tú y no cambian solos.</p>
         <p class="ag-note"><b>Mensajes hoy</b> son las «conversaciones con mensajes iniciadas» de Meta Ads de los anuncios que mandan a ese número. La app detecta sola a qué número manda cada anuncio (lo lee de Meta), aunque varios números compartan la misma fan page; no tienes que asignar nada.</p>
-        <div class="num-res" id="num-res"></div>
+        </details>
+        <div class="ag-chips" id="num-filtro" role="group" aria-label="Filtrar números" style="margin-bottom:12px"></div>
         <div class="ag-scroll"><table class="ag-table" id="t-numeros" data-source="numeros_uso" data-row-key="codigo"></table></div>
+        <p class="ag-empty" id="num-nada" hidden>No hay números en ese estado.</p>
         <p class="ag-empty" id="numeros-vacio" hidden>Todavía no hay números. Agrega el primero abajo.</p>
         <div class="ag-top mc-tit"><div><h3>Conversaciones con mensajes iniciadas, por campaña</h3>
           <p class="ag-note" id="mc-nota">La misma columna de Meta Ads, con el número de WhatsApp al que manda cada campaña.</p></div>

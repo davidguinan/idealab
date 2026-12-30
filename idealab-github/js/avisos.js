@@ -83,7 +83,8 @@
     $('cal-filas').hidden = !(ca.repetidas_quitadas || ca.zapdata_repetidas || Object.keys(ca.ilegibles || {}).length);
     // Estado por cuenta publicitaria
     const J = window.idealabUltimosDatos || {}, H = hoy(), g = {}, d7 = mas(H, -6), vistos = new Set();
-    const sumar = (r, f) => { const n = r.cuenta || 'Sin nombre', x = (g[n] = g[n] || { ult: '', hoy: 0, sem: 0 }); if (!(r.gasto > 0) || !f) return; if (f > x.ult) x.ult = f; if (f === H) x.hoy += r.gasto; if (f >= d7) x.sem += r.gasto; };
+    // Meta_diario guarda el nombre viejo de dos cuentas: se juntan con el actual para que no salgan dos veces
+    const HOYN = { Vzla: 'ARTE', COLOMBIA: 'PEQUE' }, sumar = (r, f) => { const n = HOYN[r.cuenta] || r.cuenta || 'Sin nombre', x = (g[n] = g[n] || { ult: '', hoy: 0, sem: 0 }); if (!(r.gasto > 0) || !f) return; if (f > x.ult) x.ult = f; if (f === H) x.hoy += r.gasto; if (f >= d7) x.sem += r.gasto; };
     dash.crudo('meta_vivo').forEach((r) => { vistos.add(r.fecha); sumar(r, r.fecha); });
     const VR = window.idealabVivoRango;
     dash.crudo('meta_diario').forEach((r) => { if (r.fecha !== H && !(VR && r.fecha >= VR.desde && r.fecha <= VR.hasta)) sumar(r, r.fecha); });

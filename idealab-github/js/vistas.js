@@ -1041,14 +1041,9 @@
       return false;
     } });
   }
-  // Como en los bots de Ares: primero lo que tiene problema, luego lo que está pautando y al final lo demás
-  const numerosOrden = (l) => {
-    const r = (f) => { const p = window.idealabNumProblema(f); return p && p.niv === 'rojo' ? 0 : p && p.niv === 'ambar' ? 1 : f.pautando ? 2 : f.estado === 'CALENTAMIENTO' ? 3 : f.estado === 'BLOQUEADO' ? 5 : 4; };
-    const mal = l.filter((f) => r(f) < 2).length, res = $('num-res'), n = (k, v) => { const s = document.createElement('span'); const b = document.createElement('b'); b.textContent = num.format(v); s.append(b, ' ' + k); return s; };
-    const a = n('por revisar', mal); if (mal) a.className = 'ag-neg';
-    res.replaceChildren(n(l.length === 1 ? 'número' : 'números', l.length), n('pautando', l.filter((f) => f.pautando).length), n('en calentamiento', l.filter((f) => f.estado === 'CALENTAMIENTO').length), n('sin uso', l.filter((f) => f.estado === 'SIN USO').length), a);
-    return l.slice().sort((x, y) => r(x) - r(y) || String(x.codigo).localeCompare(String(y.codigo), 'es', { numeric: true }));
-  };
+  // Siempre en orden: Bot 1, Bot 2, Bot 3… Al tocar un bot se despliega el resto de su información
+  let numFiltro = 'todos', numAbierto = null;
+  const numerosOrden = (l) => l.slice().sort((x, y) => String(x.codigo).localeCompare(String(y.codigo), 'es', { numeric: true }));
   function dibujarPaginas() {
     const P = dash.data('paginas_uso');
     try { dibujarPixeles(); } catch (e) { console.error(e); }
@@ -1108,10 +1103,8 @@
     $('numeros-vacio').hidden = N.data.length > 0;
     if (!enEdicion) { $('n-codigo').value = siguienteCodigo(); if (!$('n-inicio').value) $('n-inicio').value = HOY; }
     dibujarMsgCampanas(); dibujarMsgDias();
-    tabla(tn, [['codigo', 'Código'], ['producto', 'Producto'], ['numero', 'Business'], ['celular', 'Celular'], ['operador', 'Operador'], ['pais', 'País'], ['portafolio', 'Portafolio'], ['estado', 'Estado (cámbialo aquí)'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['msg_hoy', 'Mensajes hoy', 'num'], ['disponible', '¿Disponible? / dónde se pauta'], ['editar', '']], numerosOrden(N.data), {
-      key: 'codigo',
-      rowClass: (f) => { const p = window.idealabNumProblema(f); return p ? 'num-' + p.niv : ''; },
-      celda: (td, c, f) => {
+    // Un dato del número: el mismo dibujo sirve para la fila y para el detalle que se despliega
+    const dato = (td, c, f) => {
         if (c === 'producto') {
           const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Producto de ' + f.codigo);
           [['Arte', 'Arte'], ['Devo', 'Devo'], ['Hilo', 'Hilo'], ['Ambos', 'Todos los productos']].forEach(([v, n]) => se.appendChild(new Option(n, v)));
@@ -1136,10 +1129,8 @@
           });
           td.appendChild(se); return true;
         }
-        if (c === 'codigo') { const p = window.idealabNumProblema(f), b = document.createElement('b'); b.textContent = f.codigo; td.appendChild(b); if (p && p.niv !== 'gris') { const d = document.createElement('div'); d.className = 'num-por'; d.textContent = p.t; td.appendChild(d); } return true; }
         if (c === 'estado') {
-          const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.estado === 'ACTIVO' ? 'r-Escalar' : f.estado === 'CALENTAMIENTO' ? 'r-Mantener' : f.estado === 'BLOQUEADO' ? 'r-Apagar' : 'r-Sin'); sp.textContent = f.estado || '—'; td.appendChild(sp);
-          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'margin-left:6px;padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Cambiar estado de ' + f.codigo);
+          const se = document.createElement('select'); se.className = 'ag-sel'; se.style.cssText = 'padding:3px 6px;font-size:11.5px'; se.setAttribute('aria-label', 'Cambiar estado de ' + f.codigo);
           ['CALENTAMIENTO', 'ACTIVO', 'SIN USO', 'PAUSADO', 'BLOQUEADO'].forEach((o) => se.appendChild(new Option(o, o))); se.value = f.estado_hoja || 'CALENTAMIENTO';
           se.addEventListener('change', () => cambiarEstado(f, se.value, se)); td.appendChild(se);
           return true;
@@ -1156,9 +1147,32 @@
           td.textContent = f.campanas || '—';
           td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; return true;
         }
-        if (c === 'disponible') { td.textContent = f.disponible; td.style.whiteSpace = 'normal'; td.style.minWidth = '220px'; td.className = /^Sí/.test(f.disponible) ? 'ag-pos' : /^No|Bloq/.test(f.disponible) ? 'ag-neg' : 'ag-gold'; return true; }
         if (c === 'editar') { const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Editar'; bt.addEventListener('click', () => editarNumero(f)); td.appendChild(bt); return true; }
-        return false;
+        td.textContent = f[c] === null || f[c] === undefined || f[c] === '' ? '—' : String(f[c]);
+        return true;
+    };
+    const L = numerosOrden(N.data), pasa = (f, k) => k === 'todos' || f.estado === k;
+    const nf = $('num-filtro'), F = [['todos', 'Todos'], ['ACTIVO', 'Activos'], ['CALENTAMIENTO', 'Calentamiento'], ['SIN USO', 'Sin uso'], ['BLOQUEADO', 'Bloqueados'], ['PAUSADO', 'Pausados']].filter(([k]) => k !== 'PAUSADO' || L.some((f) => pasa(f, k)));
+    if (!F.some(([k]) => k === numFiltro)) numFiltro = 'todos';
+    nf.replaceChildren(...F.map(([k, n]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ag-btn'; b.textContent = n + ' ' + num.format(L.filter((f) => pasa(f, k)).length); b.setAttribute('aria-pressed', String(k === numFiltro)); b.addEventListener('click', () => { numFiltro = k; dibujar(); }); return b; }));
+    const ver = L.filter((f) => pasa(f, numFiltro));
+    $('num-nada').hidden = !!ver.length || !N.data.length;
+    tabla(tn, [['codigo', 'Bot'], ['numero', 'Número'], ['estado', 'Estado'], ['msg_hoy', 'Mensajes hoy', 'num'], ['pais', 'País']], ver, {
+      key: 'codigo',
+      rowClass: (f) => { const p = window.idealabNumProblema(f); return (p ? 'num-' + p.niv : '') + (numAbierto === f.codigo ? ' num-ab' : ''); },
+      celda: (td, c, f) => {
+        if (c === 'codigo') { const b = document.createElement('button'), ab = numAbierto === f.codigo; b.type = 'button'; b.className = 'num-b'; b.setAttribute('aria-expanded', String(ab)); b.textContent = String(f.codigo).replace(/^B(\d+)$/i, 'Bot $1'); b.addEventListener('click', () => { numAbierto = ab ? null : f.codigo; dibujar(); }); td.appendChild(b); return true; }
+        if (c === 'estado') { const sp = document.createElement('span'); sp.className = 'ag-pill ' + (f.estado === 'ACTIVO' ? 'r-Escalar' : f.estado === 'CALENTAMIENTO' ? 'r-Mantener' : f.estado === 'BLOQUEADO' ? 'r-Apagar' : 'r-Sin'); const t = String(f.estado || '—').toLowerCase(); sp.textContent = t[0].toUpperCase() + t.slice(1); td.appendChild(sp); return true; }
+        if (c === 'pais') { td.textContent = f.pais || f.paises_pauta || '—'; return true; }
+        return dato(td, c, f);
+      },
+      despues: (tr, f, tb) => {
+        if (numAbierto !== f.codigo) return;
+        const r = tb.insertRow(); r.className = 'num-det'; const td = r.insertCell(); td.colSpan = 5;
+        const p = window.idealabNumProblema(f); if (p && p.niv !== 'gris') { const d = document.createElement('p'); d.className = 'num-por num-' + p.niv; d.textContent = p.t; td.appendChild(d); }
+        const g = document.createElement('div'); g.className = 'num-g';
+        [['producto', 'Producto'], ['estado', 'Cambiar estado'], ['celular', 'Celular'], ['operador', 'Operador'], ['portafolio', 'Portafolio'], ['inicio', 'Agregado'], ['pagina', 'Fan page'], ['campanas', 'Campañas'], ['nota', 'Nota']].forEach(([c, n]) => { if (c === 'nota' && !f.nota) return; const d = document.createElement('div'), l = document.createElement('small'), v = document.createElement('div'); l.textContent = n; dato(v, c, f); if (c === 'campanas') d.className = 'ancho'; d.append(l, v); g.appendChild(d); });
+        td.appendChild(g); const e = document.createElement('div'); dato(e, 'editar', f); e.firstChild.className = 'ag-btn'; e.firstChild.textContent = 'Editar datos'; td.appendChild(e);
       },
     });
   }
