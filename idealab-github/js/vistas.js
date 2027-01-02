@@ -15,7 +15,7 @@
   const nombrePeriodo = (id, conAnio) => { const m = String(id).slice(0, 7), mes = MESES_L[Number(m.slice(5, 7)) - 1] + (conAnio === false ? '' : ' ' + m.slice(0, 4)); return /-Q[12]$/.test(id) ? (id.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + mes : 'mes de ' + mes; };
   const fCorta = (f) => (f ? Number(f.slice(8, 10)) + ' ' + MESES[Number(f.slice(5, 7)) - 1] : '');
   const fLarga = (f) => (f ? Number(f.slice(8, 10)) + ' de ' + MESES_L[Number(f.slice(5, 7)) - 1] : '');
-  const DINERO = ['gasto', 'gasto_iva', 'ventas_cop', 'ventas_total_cop', 'ganancia', 'costo_conv', 'presupuesto', 'ganancia_3d', 'ventas', 'pauta_iva', 'utilidad', 'comision', 'gastos', 'utilidad_total', 'utilidad_paises', 'proveedores', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2', 'valor', 'sin_atrib_cop', 'costo_compra'];
+  const DINERO = ['gasto', 'gasto_iva', 'ventas_cop', 'ventas_total_cop', 'ganancia', 'costo_conv', 'presupuesto', 'ganancia_3d', 'ventas', 'pauta_iva', 'utilidad', 'comision', 'gastos', 'utilidad_total', 'utilidad_paises', 'proveedores', 'nomina', 'bonos', 'empresa', 'diezmo', 'socio1', 'socio2', 'valor', 'sin_atrib_cop', 'costo_compra'];
   const fmt = (campo, v) => {
     if (v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v))) return '—';
     if (DINERO.includes(campo)) return cop.format(v);
@@ -1358,6 +1358,12 @@
     const local = r.moneda && r.moneda !== 'COP';
     return { cop: c, local: local ? (r.tasa ? Math.round((c / r.tasa) * 100) / 100 : 0) : c };
   };
+  // ---------- Bonificaciones: las calcula el cierre (filas «bono» de liquidacion), en la moneda de la persona y en pesos ----------
+  const bonoLista = (periodo) => { const L = dash.data('liquidacion'); return L.status === 'ok' ? L.data.filter((r) => r.nivel === 'bono' && (!periodo || r.periodo === periodo)) : []; };
+  const bonoSuma = (l) => ({ n: l.length, local: Math.round(l.reduce((x, b) => x + b.local, 0) * 100) / 100, cop: l.reduce((x, b) => x + b.cop, 0) });
+  const bonoProv = (periodo, pais) => bonoSuma(bonoLista(periodo).filter((b) => b.pais === pais));
+  // Solo los que el proveedor tomó de la plata que ya tiene en su cuenta
+  const bonoPropio = (periodo, pais) => bonoSuma(bonoLista(periodo).filter((b) => b.pais === pais && b.propia));
   const nombreProv = (pais) => {
     const C = dash.data('config');
     const f = C.status === 'ok' ? C.data.find((c) => c.tipo === 'proveedor' && sinTilde(c.rol) === sinTilde(pais)) : null;
@@ -1416,7 +1422,8 @@
       : a0.m !== a1.m ? 'Del ' + a0.d + ' de ' + a0.m + ' al ' + a1.d + ' de ' + a1.m + ' de ' + a1.a
       : 'Del ' + a0.d + ' al ' + a1.d + ' de ' + a1.m + ' de ' + a1.a;
     const mon = local ? r.moneda : 'COP', valor = local ? comLoc : comCop;
-    const totalTxt = '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: mon === 'COP' || mon === 'CLP' ? 0 : 2 }).format(valor || 0) + ' ' + mon;
+    const plata = (v) => '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: mon === 'COP' || mon === 'CLP' ? 0 : 2 }).format(v || 0) + ' ' + mon;
+    const bn = bonoProv(r.periodo, r.pais), totalTxt = plata((valor || 0) + bn.local);
     const nombreP = quienRecibe || 'Proveedor de ' + r.pais;
     const t = (s, x, y, o) => doc.text(txtPDF(s), x, y, o);
     const fuente = (peso, tam, color) => { doc.setFont(F, peso); doc.setFontSize(tam); doc.setTextColor(...color); };
@@ -1441,13 +1448,22 @@
     fuente('normal', 8, MUTED); t('Período de liquidación', M, 88.5); t('Porcentaje aplicado', R, 88.5, { align: 'right' });
     fuente('bold', 11.5, INK); t(periodoTxt + (r.completo ? '' : ' (en curso)'), M, 96); t(num.format(r.pct_prov) + ' %', R, 96, { align: 'right' });
 
+    // Con bonificación: su porcentaje y el bono van aparte, y abajo el total
+    let y0 = 107;
+    if (bn.n) {
+      const motivos = [...new Set(bonoLista(r.periodo).filter((b) => b.pais === r.pais).map((b) => String(b.nota || '').trim()).filter(Boolean))].join(', ');
+      doc.setDrawColor(...LINE); doc.line(M, 102, R, 102);
+      fuente('normal', 10, MUTED); t('Comisión del período', M, 110.5); t(doc.splitTextToSize(txtPDF('Bonificación' + (motivos ? ' · ' + motivos : '')), 105)[0], M, 118.5);
+      fuente('bold', 11, INK); t(plata(valor), R, 110.5, { align: 'right' }); t(plata(bn.local), R, 118.5, { align: 'right' });
+      y0 = 126;
+    }
     // Total a pagar
-    doc.setFillColor(...NAVY); doc.roundedRect(M, 107, R - M, 32.6, 3, 3, 'F');
-    fuente('bold', 8.5, [255, 255, 255]); t('Total a pagar', M + 7.2, 116.4);
-    fuente('bold', 23, [255, 255, 255]); t(totalTxt, M + 7.2, 129.5);
+    doc.setFillColor(...NAVY); doc.roundedRect(M, y0, R - M, 32.6, 3, 3, 'F');
+    fuente('bold', 8.5, [255, 255, 255]); t('Total a pagar', M + 7.2, y0 + 9.4);
+    fuente('bold', 23, [255, 255, 255]); t(totalTxt, M + 7.2, y0 + 22.5);
 
-    doc.setDrawColor(...LINE); doc.line(M, 150, R, 150);
-    fuente('bold', 8.5, INK); t('Gracias por ser parte de IdeaLab.', M, 157.8);
+    doc.setDrawColor(...LINE); doc.line(M, y0 + 43, R, y0 + 43);
+    fuente('bold', 8.5, INK); t('Gracias por ser parte de IdeaLab.', M, y0 + 50.8);
     const nombre = 'Comprobante_' + String(r.pais).normalize('NFD').replace(/[^A-Za-z0-9]/g, '') + '_' + String(r.periodo) + '.pdf';
     return { blob: doc.output('blob'), nombre };
   };
@@ -2139,7 +2155,9 @@
     campo('Pagado a', p.nombre);
     campo('Concepto', p.rol === 'socio' ? 'Participación de utilidades del periodo' : 'Pago por el trabajo del periodo');
     campo('Periodo', 'Del ' + largo(p.desde) + ' al ' + largo(p.hasta));
-    if (p.adelanto) { campo('Le corresponde en el periodo', cop.format(Math.round(p.bruto || 0))); campo('Adelantos ya recibidos', '− ' + cop.format(Math.round(p.adelanto))); }
+    if (p.bono) campo('Pago del periodo + bonificación', cop.format(Math.round(p.bruto || 0)) + ' + ' + cop.format(Math.round(p.bono)));
+    else if (p.adelanto) campo('Le corresponde en el periodo', cop.format(Math.round(p.bruto || 0)));
+    if (p.adelanto) { campo('Adelantos ya recibidos', '− ' + cop.format(Math.round(p.adelanto))); }
     doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y - 6, W - M, y - 6);
     y += 2;
     doc.setFillColor(...NAVY); doc.roundedRect(M, y, W - 2 * M, 28, 3, 3, 'F');
@@ -2324,7 +2342,7 @@
   const leerNum = (t) => { const s0 = String(t || '').trim().replace(/\s/g, ''); if (!s0) return null; let s1 = s0; if (s1.includes(',')) s1 = s1.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s1)) s1 = s1.replace(/\./g, ''); const n = Number(s1); return Number.isFinite(n) && n > 0 ? n : null; };
   // Periodo de cierre de una fecha: quincena hasta nov 2026, mes desde dic 2026
   const quincenaDe = periodoCierreDe;
-  // «Queda en su cuenta» de un proveedor en un periodo: ventas − avances enviados − descuadres (en su moneda)
+  // «Queda en su cuenta» de un proveedor en un periodo: ventas − avances enviados − descuadres − bonificaciones que tomó de ahí (en su moneda)
   function quedaEnCuenta(periodo, pais, filasLP) {
     const A = dash.data('avances'), av = A.status === 'ok' ? A.data : [];
     const r = filasLP.find((x) => x.periodo === periodo && x.pais === pais);
@@ -2332,7 +2350,7 @@
     const ventasL = r ? r.ventas_local || 0 : 0;
     const enviado = todos.filter((a) => !esDescuadre(a)).reduce((s0, a) => s0 + (a.monto || 0), 0);
     const desc = todos.filter(esDescuadre).reduce((s0, a) => s0 + (a.monto || 0), 0);
-    return Math.round((ventasL - enviado - desc) * 100) / 100;
+    return Math.round((ventasL - enviado - desc - bonoPropio(periodo, pais).local) * 100) / 100;
   }
   // Tasa de un avance: la única de Contabilidad para ese cierre y país (no la que se escribía en cada avance)
   function tasaAvance(periodo, pais, moneda, filasLP) {
@@ -2365,13 +2383,14 @@
       const ventasL = r ? r.ventas_local || 0 : 0, enviado = mios.reduce((s0, a) => s0 + (a.monto || 0), 0), tU = tasaAvance(avPer, p.pais, mon, filasLP), enviadoCop = Math.round(enviado * (tU || 0));
       const desc = Math.round(descs.reduce((s0, a) => s0 + (a.monto || 0), 0) * 100) / 100;
       // El descuadre es plata que el proveedor ya no tiene: sale de su cuenta y se le descuenta de la comisión
-      const restante = Math.round((ventasL - enviado - desc) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), adP = r ? adlProv(r) : { cop: 0, local: 0 }, aEnviar = Math.round((restante - com + adP.local) * 100) / 100;
+      const bnP = bonoPropio(avPer, p.pais), restante = Math.round((ventasL - enviado - desc - bnP.local) * 100) / 100, comBruta = r ? r.comision_local || 0 : 0, com = Math.max(0, Math.round((comBruta - desc) * 100) / 100), adP = r ? adlProv(r) : { cop: 0, local: 0 }, aEnviar = Math.round((restante - com + adP.local) * 100) / 100;
       const c = document.createElement('div'); c.className = 'av-c';
       const h = document.createElement('h4'); h.textContent = p.pais; const sm = document.createElement('small'); sm.textContent = (r ? num.format(r.ventas_n || 0) : 0) + ' ventas · ' + mon; h.appendChild(sm); c.appendChild(h);
       const ln = (lb, v, sub) => { const l = document.createElement('div'); l.className = 'av-l'; const a = document.createElement('span'); a.textContent = lb; const b = document.createElement('b'); b.textContent = v; if (sub) { const e = document.createElement('em'); e.textContent = sub; b.appendChild(e); } l.append(a, b); c.appendChild(l); };
       ln('Entró por ventas', fLocal(ventasL, mon), r && r.sobrante_local ? 'incluye ' + fLocal(r.sobrante_local, mon) + ' de sobrante sin registro de venta' : 'lo que hay en la cuenta del proveedor');
       ln('− Avances enviados (' + mios.length + ')', fLocal(enviado, mon), enviado ? 'llegaron ' + cop.format(enviadoCop) : '');
       if (desc) ln('− Descuadre (' + descs.length + ')', fLocal(desc, mon), 'plata que falta: se descuenta de su comisión');
+      if (bnP.n) ln('− Bonificación (' + bnP.n + ')', fLocal(bnP.local, mon), 'se la queda de la plata de su cuenta');
       ln('= Queda en su cuenta', fLocal(restante, mon));
       ln('− Comisión ' + num.format(r ? r.pct_prov : 10) + '% sobre la utilidad' + (desc ? ' (ya descontada)' : ''), fLocal(com, mon), (desc ? 'era ' + fLocal(comBruta, mon) + (desc > comBruta ? ' · el descuadre la supera por ' + fLocal(Math.round((desc - comBruta) * 100) / 100, mon) : '') : '') + (tq.completo ? '' : (desc ? ' · ' : '') + 'estimada: el periodo sigue abierto'));
       if (adP.cop) ln('+ Adelanto que ya le diste', fLocal(adP.local, mon), cop.format(adP.cop) + ' desde tus cuentas: esa parte de su comisión ya la recibió');
@@ -2600,7 +2619,7 @@
     // Mientras llega la pauta real de Meta, la utilidad sale con Meta_diario (incompleto) y el resultado saltaría: se espera
     if (!foto && !window.idealabVivoListo) { kpi('Debería tener', 'Calculando…', 'Esperando la pauta real de Meta'); return; }
     if (foto) kpi('Debería tener', cop_.format(debo), 'Medido al guardar: ' + foto.nota.split(' · ')[0] + '. Queda fijo hasta que vuelvas a guardar saldos.');
-    else kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : '') + (cqCtx.adelantos ? ' − adelantos ' + cop_.format(cqCtx.adelantos) : ''));
+    else kpi('Debería tener', cop_.format(debo), 'Utilidad ' + cop_.format(cqCtx.t.utilidad_total || 0) + ' + base ' + cop_.format(cqCtx.base) + (cqCtx.cruzado ? ' − descuadres ' + cop_.format(cqCtx.cruzado) : '') + (cqCtx.adelantos ? ' − adelantos ' + cop_.format(cqCtx.adelantos) : '') + (cqCtx.bonos ? ' − bonificaciones ' + cop_.format(cqCtx.bonos) : ''));
     const cuadra = Math.abs(dif) < 1000;
     kpi(cuadra ? 'Cuadra' : dif > 0 ? 'Sobra' : 'Falta', cop_.format(Math.abs(dif)), cuadra ? 'La plata está completa' : dif > 0 ? 'Tienes más de lo que sale en el reparto' : 'Falta plata frente al reparto', cuadra ? 'ok' : dif < 0 ? 'mal' : '');
     if (sinTasa.length) { const m = document.createElement('p'); m.className = 'ag-msg err'; m.style.gridColumn = '1 / -1'; m.textContent = 'Falta la tasa de: ' + sinTasa.join(', ') + ' (no se está sumando).'; res.appendChild(m); }
@@ -2628,13 +2647,13 @@
     }).filter(Boolean);
     const cruzado = provPais.reduce((x, c) => x + (c.bruta - c.neta), 0);
     const provNeto = Math.round((t.proveedores || 0) - cruzado);
-    const adelantos = adlTotal(t.periodo);
+    const adelantos = adlTotal(t.periodo), bonos = t.bonos || 0;
     // Adelantos de este cierre a cada persona: se descuentan de su propia línea del reparto
     const adlDe = (pred) => adlLista().filter((a) => a.periodo === t.periodo && pred(a)).reduce((s0, a) => s0 + (a.valor || 0), 0);
     let adlUsado = 0;
     provPais.forEach((c) => { c.adel = adlDe((a) => adlClave(a.nombre, a.rol) === adlClave('', 'proveedor:' + c.pais)); adlUsado += c.adel; });
     const provAdel = provPais.reduce((x, c) => x + c.adel, 0);
-    cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos) };
+    cqCtx = { t, filasLP, paises, base, provPais, provNeto, cruzado, adelantos, bonos, pagos: (cqCtx && cqCtx.pagos) || [], esperado: Math.round((t.utilidad_total || 0) + base - cruzado - adelantos - bonos) };
     const etiq = t.mensual || t.tipo === 'Mes' ? 'el cierre de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1] + ' ' + t.periodo.slice(0, 4) : 'la ' + (t.periodo.endsWith('Q1') ? '1.ª' : '2.ª') + ' quincena de ' + MESES_L[Number(t.periodo.slice(5, 7)) - 1];
     $('cq-nota').textContent = 'Anota cuánto hay hoy en cada cuenta y lo que siguen guardando los proveedores. Al tocar «Guardar» se mide el cuadre en ese momento y el resultado queda fijo (las ventas o la pauta que lleguen después no lo mueven) hasta que vuelvas a guardar. Se compara con lo que sale en el reparto de ' + etiq + (t.completo ? '' : ' (en curso)') + ': utilidad + base.';
     // Lo que debería tener: cada línea del reparto + la base
@@ -2774,6 +2793,8 @@
   // Al cierre se le resta de lo que le toca; si el adelanto supera lo suyo, lo que falta se le descuenta en el cierre siguiente.
   let adlPer = null;
   const adlLista = () => { const C = dash.data('config'); return C.status === 'ok' ? C.data.filter((r) => r.tipo === 'adelanto') : []; };
+  // Adelantos y bonificaciones comparten las columnas S:AA: la primera fila que no use ninguno
+  const adlFilaLibre = () => { const C = dash.data('config'), us = new Set((C.status === 'ok' ? C.data : []).filter((r) => r.tipo === 'adelanto' || r.tipo === 'bono').map((r) => r.fila)); let f = 2; while (us.has(f)) f++; return f; };
   const adlClave = (nombre, grupo) => (/^proveedor/i.test(grupo || '') ? 'prov:' + sinTilde(String(grupo).split(':')[1] || '') : 'p:' + sinTilde(nombre));
   const adlPeriodos = () => { const L = dash.data('liquidacion'); return L.status === 'ok' ? L.data.filter((r) => r.nivel === 'total' && (r.tipo === 'Quincena' || r.mensual)).sort((a, b) => a.desde.localeCompare(b.desde)) : []; };
   // Lo que le toca a la persona en el cierre (a la fecha si sigue abierto)
@@ -2889,7 +2910,7 @@
     const e = adlEstado(periodo, o.nombre, o.grupo), b = $('adl-guardar');
     if (monto > e.neto && b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = 'Se pasa de lo que lleva: toca otra vez para registrar'; setTimeout(() => { b.dataset.seguro = ''; b.textContent = 'Registrar adelanto'; }, 6000); return; }
     b.dataset.seguro = ''; b.textContent = 'Registrar adelanto';
-    const usadas = new Set(adlLista().map((a) => a.fila)); let fila = 2; while (usadas.has(fila)) fila++;
+    const fila = adlFilaLibre();
     const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
     const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
     const id = 'ADL-' + Date.now().toString(36).toUpperCase();
@@ -2900,6 +2921,78 @@
       avisar('adl-msg', 'Adelanto registrado: ' + cop.format(monto) + ' para ' + o.nombre + '. Se le descuenta en el cierre.', true);
       $('adl-monto').value = ''; $('adl-nota').value = ''; adlPer = periodo; dash.refresh('config');
     } catch (err) { avisar('adl-msg', 'No se pudo guardar: ' + textoError(err), false); }
+    b.disabled = false;
+  });
+
+  // ---------- Bonificaciones: un detalle para un proveedor o una trabajadora, en su moneda y en el cierre que elijas ----------
+  // Se guardan en las mismas columnas de los adelantos (Config!S:AA) con id «BON-…»: W = monto en la moneda de la persona,
+  // X = «MONEDA · de dónde sale». Un cierre ya guardado no acepta ni suelta bonificaciones.
+  const BON_PROPIA = 'Su misma cuenta', BON_CUENTAS = ['Daviplata', 'Nequi', 'Bancolombia', 'Global 66', 'Efectivo', 'Otra'];
+  let bonPerVisto = null;
+  const bonPersonas = () => {
+    const PA = dash.data('paises'), mon = {}; if (PA.status === 'ok') PA.data.forEach((x) => { if (!mon[x.pais]) mon[x.pais] = x.moneda || 'COP'; });
+    return adlPersonas().filter((o) => o.grupo !== 'socio').map((o) => { const pais = /^proveedor:/.test(o.grupo) ? o.grupo.split(':')[1] : ''; return { ...o, pais, moneda: pais ? mon[pais] || 'COP' : 'COP' }; }).sort((a, b) => (b.pais ? 1 : 0) - (a.pais ? 1 : 0));
+  };
+  const bonSel = () => bonPersonas()[Number($('bon-quien').value)];
+  const bonTasa = (o, per) => { const LP = dash.data('liquidacion_paises'); return !o || !o.pais ? 1 : tasaAvance(per, o.pais, o.moneda, LP.status === 'ok' ? LP.data : []); };
+  function bonPinta() {
+    const o = bonSel(), el = $('bon-disp'); if (!o) { el.textContent = ''; return; }
+    $('bon-mon').textContent = '(' + o.moneda + ')';
+    const sc = $('bon-cuenta'), ops = o.pais ? [BON_PROPIA, ...BON_CUENTAS] : BON_CUENTAS;
+    if (sc.dataset.v !== ops.join()) { sc.replaceChildren(...ops.map((x) => new Option(x === BON_PROPIA ? 'La plata que ya tiene en su cuenta' : x, x))); sc.dataset.v = ops.join(); }
+    const m = leerNum($('bon-monto').value), tU = bonTasa(o, $('bon-per').value);
+    if (!m) { el.textContent = ''; return; }
+    el.textContent = !tU ? 'No hay tasa de ' + o.moneda + ' para ese cierre: ponla en Contabilidad antes de registrar.' : o.moneda === 'COP' ? 'Salen ' + cop.format(m) + ' antes del ahorro, el diezmo y los socios.' : fLocal(m, o.moneda) + ' × ' + fTasa(tU) + ' = ' + cop.format(Math.round(m * tU)) + ', que salen antes del ahorro, el diezmo y los socios.';
+  }
+  function dibujarBonos(tots, etq, perSel) {
+    if (!$('bonos-card')) return;
+    const quin = tots.filter((t) => t.tipo === 'Quincena' || t.mensual), sp = $('bon-per');
+    const abiertos = [...quin].reverse().filter((t) => !t.guardado), firma = abiertos.map((t) => t.periodo + t.completo).join();
+    if (sp.dataset.v !== firma) { const v = sp.value; sp.replaceChildren(...abiertos.map((t) => new Option(etq(t), t.periodo))); sp.dataset.v = firma; if (abiertos.some((t) => t.periodo === v)) sp.value = v; }
+    // Por defecto, el mismo cierre que estás viendo arriba
+    if (bonPerVisto !== perSel) { bonPerVisto = perSel; if (abiertos.some((t) => t.periodo === perSel)) sp.value = perSel; }
+    if (!$('bon-fecha').value) $('bon-fecha').value = HOY;
+    const per = bonPersonas(), sq = $('bon-quien'), fq = per.map((o) => o.lb + o.moneda).join('|');
+    if (sq.dataset.v !== fq) { const v = sq.value; sq.replaceChildren(...per.map((o, i) => new Option(o.lb + ' (' + o.moneda + ')', String(i)))); sq.dataset.v = fq; if (v) sq.value = v; }
+    const tP = quin.find((t) => t.periodo === perSel), filas = bonoLista(perSel).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    $('bon-tit').textContent = tP ? 'Registradas en ' + etq(tP) : 'Registradas';
+    $('bon-vacio').hidden = filas.length > 0;
+    tabla($('t-bonos'), [['fecha', 'Fecha'], ['nombre', 'Para'], ['local', 'Monto', 'num'], ['cop', 'En pesos', 'num'], ['cuenta', 'Sale de'], ['nota', 'Motivo'], ['registrado', 'Registró'], ['borrar', '']], filas, {
+      key: 'id',
+      celda: (td, c, f) => {
+        if (c === 'fecha') { td.textContent = f.fecha ? fCorta(f.fecha) + ' ' + f.fecha.slice(0, 4) : '—'; return true; }
+        if (c === 'nombre') { td.textContent = f.nombre + (f.pais ? ' · ' + f.pais : ''); return true; }
+        if (c === 'local') { td.textContent = fLocal(f.local, f.moneda); return true; }
+        if (c === 'cop') { td.textContent = cop.format(f.cop); return true; }
+        if (c !== 'borrar') return false;
+        if (tP && tP.guardado) { td.textContent = '🔒'; td.title = 'El cierre ya está guardado'; return true; }
+        const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'ag-x'; bt.textContent = 'Eliminar';
+        bt.addEventListener('click', async () => {
+          if (bt.dataset.seguro !== '1') { bt.dataset.seguro = '1'; bt.textContent = '¿Seguro? Toca otra vez'; bt.style.color = 'var(--ag-bad)'; setTimeout(() => { bt.dataset.seguro = ''; bt.textContent = 'Eliminar'; bt.style.color = ''; }, 4000); return; }
+          bt.disabled = true;
+          try { await escribir('batch_clear_values', { ranges: ['Config!S' + f.fila + ':AA' + f.fila] }, antesFila('Config!S' + f.fila, f.id)); avisar('bon-msg', 'Bonificación eliminada.', true); dash.refresh('config'); }
+          catch (e) { avisar('bon-msg', textoError(e), false); bt.disabled = false; }
+        });
+        td.appendChild(bt); return true;
+      },
+    });
+    bonPinta();
+  }
+  ['bon-quien', 'bon-per'].forEach((id) => $(id).addEventListener('change', bonPinta));
+  $('bon-monto').addEventListener('input', bonPinta);
+  $('bon-guardar').addEventListener('click', async () => {
+    const o = bonSel(), fecha = $('bon-fecha').value, periodo = $('bon-per').value, monto = Math.round((leerNum($('bon-monto').value) || 0) * 100) / 100;
+    if (!o || !fecha || !monto || !periodo) { avisar('bon-msg', 'Falta la persona, la fecha, el monto o el cierre.', false); return; }
+    if (!bonTasa(o, periodo)) { avisar('bon-msg', 'No hay tasa de ' + o.moneda + ' para ese cierre.', false); return; }
+    const quien = (window.idealabPersona && (window.idealabPersona.apodo || window.idealabPersona.nombre)) || '';
+    const ahora = new Date().toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (quien ? ' · ' + quien : '');
+    const id = 'BON-' + Date.now().toString(36).toUpperCase(), fila = adlFilaLibre(), b = $('bon-guardar');
+    b.disabled = true; avisar('bon-msg', 'Guardando…', true);
+    try {
+      await escribir('update_values', { range: 'Config!S' + fila + ':AA' + fila, values: [[id, "'" + fecha, o.nombre, o.grupo, monto, o.moneda + ' · ' + $('bon-cuenta').value, periodo, $('bon-nota').value.trim(), ahora]] }, vacia('Config!S' + fila));
+      avisar('bon-msg', 'Bonificación registrada: ' + fLocal(monto, o.moneda) + ' para ' + o.nombre + '.', true);
+      $('bon-monto').value = ''; $('bon-nota').value = ''; dash.refresh('config');
+    } catch (err) { avisar('bon-msg', textoError(err), false); }
     b.disabled = false;
   });
 
@@ -2948,8 +3041,8 @@
     document.querySelectorAll('[data-l]').forEach((el) => { el.dataset.source = fuente; el.dataset.where = 'clave=' + enc(t.clave); el.textContent = fmt(el.dataset.l, t[el.dataset.l]); if (el.dataset.l === 'utilidad_total') el.className = 'v ' + (t.utilidad_total >= 0 ? 'ag-pos' : 'ag-neg'); });
     $('liq-rent').textContent = 'Rentabilidad sobre pauta: ' + fmt('rentabilidad', t.rentabilidad) + ' · ROAS ' + fmt('roas', t.roas) + enLocal(t.utilidad_total);
     // Los cierres guardados antes del reparto en cascada sacaban la empresa de la utilidad completa: el texto dice la regla con la que se calculó cada uno
-    const enCascada = Math.abs(Math.round((Math.max((t.utilidad_total || 0) - (t.proveedores || 0) - (t.nomina || 0), 0) * (t.pct_emp || 0)) / 100) - (t.empresa || 0)) <= 2;
-    $('rep-nota').textContent = (paisCierre ? 'Reparto de lo que deja ' + paisCierre + ': proveedor ' + t.pct_prov + '% de su utilidad · ' : 'Proveedores ' + t.pct_prov + '% de la utilidad de cada país · ') + (enCascada ? 'trabajadores ' + num.format(t.pct_trab) + '% de lo que queda tras proveedores · empresa ' + t.pct_emp + '% de lo que queda tras proveedores y nómina' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras la empresa' : '') : 'trabajadores ' + num.format(t.pct_trab) + '%, empresa ' + t.pct_emp + '%' + ' de la utilidad' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras proveedores y trabajadoras' : '')) + ' · el resto, ' + t.pct_s1 + '/' + t.pct_s2 + ' entre los socios.';
+    const enCascada = Math.abs(Math.round((Math.max((t.utilidad_total || 0) - (t.proveedores || 0) - (t.nomina || 0) - (t.bonos || 0), 0) * (t.pct_emp || 0)) / 100) - (t.empresa || 0)) <= 2;
+    $('rep-nota').textContent = (paisCierre ? 'Reparto de lo que deja ' + paisCierre + ': proveedor ' + t.pct_prov + '% de su utilidad · ' : 'Proveedores ' + t.pct_prov + '% de la utilidad de cada país · ') + (enCascada ? 'trabajadores ' + num.format(t.pct_trab) + '% de lo que queda tras proveedores' + (t.bonos ? ' · luego las bonificaciones' : '') + ' · empresa ' + t.pct_emp + '% de lo que queda tras proveedores' + (t.bonos ? ', nómina y bonificaciones' : ' y nómina') + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras la empresa' : '') : 'trabajadores ' + num.format(t.pct_trab) + '%, empresa ' + t.pct_emp + '%' + ' de la utilidad' + (t.pct_diezmo ? ' · diezmo ' + num.format(t.pct_diezmo) + '% de lo que queda tras proveedores y trabajadoras' : '')) + ' · el resto, ' + t.pct_s1 + '/' + t.pct_s2 + ' entre los socios.';
     const rep = $('reparto'); rep.replaceChildren(); rep.dataset.source = fuente;
     const base = Math.max(1, Math.abs(t.utilidad_total));
     const filaRep = (n, sub, valor, col, src, campo, claveR) => {
@@ -2970,13 +3063,17 @@
     const dp = (cel, nombre, rol, valor) => {
       if (paisCierre || !(valor > 0)) return;
       // Con adelantos: el desprendible muestra lo que ya recibió y lo que se le paga al cierre
-      const e = adlEstado(t.periodo, nombre, rol);
+      const e = adlEstado(t.periodo, nombre, rol), bw = rol === 'trabajador' ? bonoSuma(bonoLista(t.periodo).filter((b) => b.rol === 'trabajador' && sinTilde(b.nombre) === sinTilde(nombre))).cop : 0;
       if (e.adel || e.deuda) { const sm = cel.querySelector('small'); if (sm) sm.textContent += adlTxt(t.periodo, nombre, rol); }
-      botonDesprendible(cel, { nombre, rol, valor: e.adel || e.deuda ? Math.max(0, e.neto) : valor, bruto: valor, adelanto: e.adel + e.deuda, periodo: t.periodo, desde: t.desde, hasta: t.hasta });
+      botonDesprendible(cel, { nombre, rol, valor: (e.adel || e.deuda ? Math.max(0, e.neto) : valor) + bw, bruto: valor, bono: bw, adelanto: e.adel + e.deuda, periodo: t.periodo, desde: t.desde, hasta: t.hasta });
     };
     if (pagos.length) pagos.forEach((w) => dp(filaRep(w.nombre, (w.pct === null || w.pct === undefined ? '' : num.format(w.pct) + (enCascada ? '% de lo que queda tras proveedores' : '% de la utilidad')) + (w.fuera ? ' · no trabajó este periodo' : (w.desde ? ' desde el ' + fLarga(w.desde) : '') + (w.hasta ? ' hasta el ' + fLarga(w.hasta) : '') + (w.desde || w.hasta ? ' (' + cop.format(w.base || 0) + ')' : '')), w.pago, '#C084FC', 'liquidacion', 'pago', w.clave), w.nombre, 'trabajador', w.pago));
     else filaRep('Nómina trabajadores', num.format(t.pct_trab) + (enCascada ? '% de lo que queda tras proveedores' : '% de la utilidad'), t.nomina, '#C084FC', fuente, 'nomina', t.clave);
-    filaRep('Empresa (ahorro e inversión)', t.pct_emp + (enCascada ? '% de lo que queda tras proveedores y nómina' : '% utilidad'), t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
+    if (t.bonos) {
+      const bl = bonoLista(t.periodo).filter((b) => !paisCierre || b.pais === paisCierre);
+      filaRep('Bonificaciones', bl.map((b) => b.nombre + ' ' + (b.moneda !== 'COP' ? fLocal(b.local, b.moneda) + ' ≈ ' : '') + cop.format(b.cop)).join(' · ') + ' · no es gasto: sale del ahorro, el diezmo y los socios', t.bonos, '#FB923C', fuente, 'bonos', t.clave);
+    }
+    filaRep('Empresa (ahorro e inversión)', t.pct_emp + (enCascada ? '% de lo que queda tras proveedores' + (t.bonos ? ', nómina y bonificaciones' : ' y nómina') : '% utilidad'), t.empresa, '#2DD4BF', fuente, 'empresa', t.clave);
     if (t.pct_diezmo || t.diezmo) filaRep('Diezmo', num.format(t.pct_diezmo || 0) + (enCascada ? '% de lo que queda tras la empresa' : '% después de proveedores y trabajadoras'), t.diezmo || 0, '#F472B6', fuente, 'diezmo', t.clave);
     dp(filaRep('Anthony Guiñan', t.pct_s1 + '% del resto', t.socio1, '#F5B800', fuente, 'socio1', t.clave), 'Anthony Guiñan', 'socio', t.socio1);
     dp(filaRep('Alejandra Acosta', t.pct_s2 + '% del resto', t.socio2, '#F5B800', fuente, 'socio2', t.clave), 'Alejandra Acosta', 'socio', t.socio2);
@@ -3101,7 +3198,9 @@
       }
       const adP = adlProv(r);
       if (adP.cop) { lineaTxt('− Adelanto ya entregado', local ? fLocal(adP.local, r.moneda) : cop.format(adP.cop), local ? cop.format(adP.cop) : ''); d.lastChild.querySelector('.rc-v b').className = 'ag-neg'; }
-      const pagL = Math.round((cn.local - adP.local) * 100) / 100, pagC = Math.round(cn.cop - adP.cop);
+      const bn = bonoProv(r.periodo, r.pais);
+      if (bn.n) { lineaTxt('+ Bonificación' + (bn.n > 1 ? ' (' + bn.n + ')' : ''), local ? fLocal(bn.local, r.moneda) : cop.format(bn.cop), local ? cop.format(bn.cop) : ''); d.lastChild.querySelector('.rc-v b').className = 'ag-pos'; }
+      const pagL = Math.round((cn.local - adP.local + bn.local) * 100) / 100, pagC = Math.round(cn.cop - adP.cop + bn.cop);
       const tot = document.createElement('div'); tot.className = 'rc-tot';
       const tl = document.createElement('span'); tl.textContent = (pagC < 0 ? 'Queda debiendo (se descuenta en el cierre siguiente)' : 'A pagar al proveedor') + (cn.desc.n || adP.cop ? ' (ya con ' + [cn.desc.n ? 'el descuadre' : '', adP.cop ? 'el adelanto' : ''].filter(Boolean).join(' y ') + ')' : '');
       const tv = document.createElement('b'); tv.dataset.source = 'liquidacion_paises'; tv.dataset.field = local ? 'comision_local' : 'comision'; tv.dataset.where = 'clave=' + enc(r.clave); tv.textContent = local ? fLocal(Math.abs(pagL), r.moneda) : cop.format(Math.abs(pagC));
@@ -3334,7 +3433,7 @@
     // Tabla de cierres guardados (quincenas hasta nov 2026 y meses desde dic 2026; lo que realmente se pagó)
     $('cierres-vacio').hidden = ci.length > 0 || C.status !== 'ok';
     const nomQ = (id) => { const n = nombrePeriodo(id); return n.charAt(0).toUpperCase() + n.slice(1); };
-    tabla($('t-cierres'), [['id', 'Cierre'], ['ventas', 'Ventas', 'num'], ['pauta_iva', 'Pauta IVA', 'num'], ['gastos', 'Gastos', 'num'], ['utilidad_total', 'Utilidad', 'num'], ['proveedores', 'Proveedores', 'num'], ['nomina', 'Nómina', 'num'], ['empresa', 'Empresa', 'num'], ['diezmo', 'Diezmo', 'num'], ['socio1', 'Anthony', 'num'], ['socio2', 'Alejandra', 'num'], ['pcts', '% usados']], [...ci].sort((a, b) => b.id.localeCompare(a.id)), {
+    tabla($('t-cierres'), [['id', 'Cierre'], ['ventas', 'Ventas', 'num'], ['pauta_iva', 'Pauta IVA', 'num'], ['gastos', 'Gastos', 'num'], ['utilidad_total', 'Utilidad', 'num'], ['proveedores', 'Proveedores', 'num'], ['nomina', 'Nómina', 'num'], ['bonos', 'Bonificaciones', 'num'], ['empresa', 'Empresa', 'num'], ['diezmo', 'Diezmo', 'num'], ['socio1', 'Anthony', 'num'], ['socio2', 'Alejandra', 'num'], ['pcts', '% usados']], [...ci].sort((a, b) => b.id.localeCompare(a.id)), {
       key: 'id',
       celda: (td, c, f) => { if (c === 'id') { td.textContent = nomQ(f.id); return true; } if (c === 'pcts') { td.textContent = 'Nómina ' + num.format(f.pct_trab || 0) + '% · Empresa ' + num.format(f.pct_emp || 0) + '%' + (f.pct_diezmo ? ' · Diezmo ' + num.format(f.pct_diezmo) + '%' : ''); td.style.whiteSpace = 'nowrap'; return true; } return false; },
     });
@@ -3342,6 +3441,7 @@
     // ---------- Avances de proveedores ----------
     dibujarAvances(tots, filasLP, etq);
     dibujarAdelantos(tots, etq, periodoSel);
+    dibujarBonos(tots, etq, periodoSel);
     dibujarMeta(tots);
   }
 

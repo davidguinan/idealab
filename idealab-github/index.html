@@ -442,6 +442,24 @@ body.cargando[data-copia] .ag-kpi .v, body.cargando[data-copia] .ag-take b { opa
           <div class="ag-scroll"><table class="ag-table" id="t-adelantos" data-source="config" data-row-key="id"></table></div>
           <p class="ag-empty" id="adl-vacio" hidden>No hay adelantos en este cierre.</p>
         </div>
+        <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="bonos-card">
+          <h2>Bonificaciones</h2>
+          <p class="ag-note">Un detalle para un proveedor o una trabajadora (fin de año, cumpleaños…), en la moneda de cada quien. No es un gasto ni le baja el pago a nadie más: sale antes del ahorro de la empresa, el diezmo y los socios. Regístrala cuando la entregues, antes de guardar el cierre de ese mes.</p>
+          <div class="ag-form av-form">
+            <label>Para<select class="ag-sel" id="bon-quien"></select></label>
+            <label>Fecha<input class="ag-in" type="date" id="bon-fecha" min="2020-01-01" max="2099-12-31"></label>
+            <label><span>Monto <span id="bon-mon">(COP)</span></span><input class="ag-in" type="text" inputmode="decimal" id="bon-monto" placeholder="ej. 20.000"></label>
+            <label>Sale de<select class="ag-sel" id="bon-cuenta"></select></label>
+            <label>Va en el cierre de<select class="ag-sel" id="bon-per"></select></label>
+            <label class="av-nota">Motivo (sale en su comprobante)<input class="ag-in" id="bon-nota" maxlength="60" placeholder="Cumpleaños, fin de año…"></label>
+            <button type="button" class="ag-btn pri" id="bon-guardar">Registrar bonificación</button>
+          </div>
+          <p class="ag-note" id="bon-disp"></p>
+          <p class="ag-msg" id="bon-msg"></p>
+          <h3 class="av-h3" id="bon-tit">Registradas</h3>
+          <div class="ag-scroll"><table class="ag-table" id="t-bonos" data-source="liquidacion" data-row-key="id"></table></div>
+          <p class="ag-empty" id="bon-vacio" hidden>No hay bonificaciones en este cierre.</p>
+        </div>
         <div class="ag-card solo-socios solo-juntos" style="margin-top:14px" id="meta-card">
           <div class="ag-top"><div><h2>Meta</h2><p class="ag-note">Meta de <b>utilidad libre para los socios</b>: lo que queda para Anthony y Alejandra después de gastos, pauta, proveedores, nómina, ahorro de la empresa y diezmo. Gris = el camino para llegar a la meta; verde = lo que llevamos.</p></div>
             <div class="ag-chips" id="meta-modo"><button type="button" class="ag-btn" data-m="mes" aria-pressed="true">Mensual</button><button type="button" class="ag-btn" data-m="anio" aria-pressed="false">Anual</button><select class="ag-sel" id="meta-sel" aria-label="Mes o año de la meta"></select></div></div>

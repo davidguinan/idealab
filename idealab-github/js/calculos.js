@@ -240,8 +240,9 @@
       v.slice(1).forEach((r, i) => { const pa = String(r[9] || '').trim(), no = String(r[10] || '').trim(); if (pa && no) filas.push({ tipo: 'proveedor', parametro: 'prov:' + pa, nombre: no, valor: null, rol: pa, correo: '', nota: 'Config!J' + (i + 2), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '' }); });
       // Cuadre de caja: saldo de cada cuenta (bancos y proveedores). Config!M = cuenta, N = monto, O = moneda, P = tasa, Q = actualizado
       v.slice(1).forEach((r, i) => { const cu = String(r[12] || '').trim(); if (cu) filas.push({ tipo: 'cuadre', parametro: 'cuadre:' + cu, nombre: cu, valor: leerValor(r[13]), rol: String(r[14] || '').trim() || 'COP', correo: '', nota: String(r[16] || ''), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '', tasa: leerValor(r[15]) }); });
+      // Bonificaciones: mismas columnas, con id «BON-…»; W = monto en la moneda de la persona y X = «MONEDA · de dónde sale»
       // Adelantos: Config!S = id, T fecha, U persona, V grupo (socio, trabajador o proveedor:<país>), W monto COP, X cuenta, Y cierre, Z nota, AA registrado
-      v.slice(1).forEach((r, i) => { const id = String(r[18] || '').trim(), val = leerValor(r[22]); if (id && val > 0) filas.push({ tipo: 'adelanto', parametro: 'adl:' + id, id, nombre: String(r[20] || '').trim(), valor: val, rol: String(r[21] || '').trim(), correo: '', nota: String(r[25] || ''), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '', fecha: leerFecha(String(r[19] || '').replace(/^'/, '')) || '', cuenta: String(r[23] || '').trim(), periodo: String(r[24] || '').trim(), registrado: String(r[26] || '') }); });
+      v.slice(1).forEach((r, i) => { const id = String(r[18] || '').trim(), val = leerValor(r[22]); if (id && val > 0) filas.push({ tipo: /^BON-/i.test(id) ? 'bono' : 'adelanto', parametro: 'adl:' + id, id, nombre: String(r[20] || '').trim(), valor: val, rol: String(r[21] || '').trim(), correo: '', nota: String(r[25] || ''), fila: i + 2, usuario_cr: '', huella_cr: '', apodo: '', fecha: leerFecha(String(r[19] || '').replace(/^'/, '')) || '', cuenta: String(r[23] || '').trim(), periodo: String(r[24] || '').trim(), registrado: String(r[26] || '') }); });
       filas.push({ tipo: 'base', parametro: 'base', nombre: 'Base', valor: leerValor((v[1] || [])[7]), rol: '', correo: '', nota: 'Config!H2', fila: 2, usuario_cr: '', huella_cr: '', apodo: '' });
       return { columns: ['tipo', 'parametro', 'nombre', 'valor', 'rol', 'correo', 'nota', 'fila', 'usuario_cr', 'huella_cr', 'apodo', 'desde', 'hasta', 'tasa', 'id', 'fecha', 'cuenta', 'periodo', 'registrado'], rows: filas };
     },
@@ -283,6 +284,7 @@
         const o = {};
         COLS_CIERRE.forEach((c, i) => { o[c] = ['id', 'tipo', 'detalle_gastos', 'registrado', 'estado'].includes(c) ? String(r[i] || '') : ['desde', 'hasta'].includes(c) ? leerFecha(r[i]) : leerValor(r[i]); });
         { const dz = o.detalle_gastos.split('Nómina:')[0].match(/Diezmo \(([\d.,]+)%\):\s*\$\s*([\d.,]+)/); o.pct_diezmo = dz ? leerValor(dz[1]) : null; o.diezmo = dz ? leerValor(dz[2]) : null; }
+        { const bn = o.detalle_gastos.split('Nómina:')[0].match(/Bonificaciones \((\d+)\):\s*\$\s*([\d.,]+)/); o.bonos = bn ? leerValor(bn[2]) : 0; }
         return o;
       }),
     }),
@@ -834,6 +836,11 @@
         const trabajadores = listaTrab.filter((c) => c.valor > 0);
         const P_TRAB = listaTrab.length ? Math.round(trabajadores.reduce((x, c) => x + c.valor, 0) * 100) / 100 : P_TRAB0;
         const pagos = [];
+        // Bonificaciones (proveedores o trabajadoras): salen de lo que queda tras proveedores y nómina, antes de empresa, diezmo y socios.
+        // No son gasto: no tocan la utilidad ni la comisión de nadie. Solo cuentan en «Global», para no repetirlas en cada producto.
+        const enGlobal = !window.idealabProducto || window.idealabProducto.efectivo() === 'todos';
+        const bonosCfg = enGlobal ? config.filter((c) => c.tipo === 'bono' && c.valor > 0) : [];
+        const bonosF = [];
         const socios = config.filter((c) => c.tipo === 'porcentaje' && /^socio/i.test(c.parametro));
         const S1 = socios[0] ? socios[0].valor : 50, S2 = socios[1] ? socios[1].valor : 50;
         const prefijos = paises.map((p) => [p.prefijo.toLowerCase(), p.pais]).sort((x, y) => y[0].length - x[0].length);
@@ -932,26 +939,35 @@
           const nominaLlena = Math.round((base * P_TRAB) / 100);
           const nomina = trabajadores.length ? pagosP.reduce((a, x) => a + x.pago, 0) : listaTrab.length ? 0 : nominaLlena;
           // Reparto en cascada: la empresa sale de lo que queda tras proveedores y nómina, y el diezmo de lo que queda tras la empresa
-          const empresa = Math.round((Math.max(util_total - prov - nomina, 0) * P_EMP) / 100);
-          const diezmo = Math.round((Math.max(util_total - prov - nomina - empresa, 0) * P_DIEZ) / 100);
+          const bonosP = bonosCfg.filter((b) => b.periodo === p.periodo).map((b) => {
+            const pais = /^proveedor:/i.test(b.rol) ? b.rol.split(':')[1].trim() : '', moneda = (String(b.cuenta).match(/^[A-Z]{3}/) || ['COP'])[0];
+            return { nivel: 'bono', clave: p.periodo + '|bono|' + b.id, periodo: p.periodo, id: b.id, fila: b.fila, nombre: b.nombre, rol: b.rol, pais, moneda, local: r2(b.valor), cop: moneda === 'COP' ? Math.round(b.valor) : Math.round(b.valor * (tasaUsada[pais] || 0)), propia: /su misma cuenta/i.test(b.cuenta), cuenta: String(b.cuenta).replace(/^[A-Z]{3}\s*·\s*/, ''), fecha: b.fecha, nota: b.nota, registrado: b.registrado };
+          });
+          bonosF.push(...bonosP);
+          const bonos = bonosP.reduce((x, b) => x + b.cop, 0);
+          const empresa = Math.round((Math.max(util_total - prov - nomina - bonos, 0) * P_EMP) / 100);
+          const diezmo = Math.round((Math.max(util_total - prov - nomina - bonos - empresa, 0) * P_DIEZ) / 100);
           pagosP.forEach(({ w, ini, fin, base_w, pago }) => pagos.push({ nivel: 'trabajador', clave: p.periodo + '|trab|' + w.nombre, periodo: p.periodo, nombre: w.nombre, pct: w.valor, pago, desde: ini > p.desde ? ini : '', hasta: fin < p.hasta ? fin : '', fuera: ini > fin, base: base_w }));
           // Los cierres por país reparten la nómina real en la misma proporción
-          if (nomina !== nominaLlena) {
-            const fac = nominaLlena > 0 ? nomina / nominaLlena : 0;
+          // y cada país descuenta la bonificación de su propio proveedor
+          {
+            const fac = nomina === nominaLlena ? 1 : nominaLlena > 0 ? nomina / nominaLlena : 0;
             pai.filter((r) => r.periodo === p.periodo).forEach((r) => {
+              r.bonos = bonosP.filter((b) => b.pais === r.pais).reduce((x, b) => x + b.cop, 0);
+              if (fac === 1 && !r.bonos) return;
               r.nomina = Math.round(r.nomina * fac);
-              r.empresa = Math.round((Math.max(r.utilidad - r.comision - r.nomina, 0) * P_EMP) / 100);
-              r.diezmo = Math.round((Math.max(r.utilidad - r.comision - r.nomina - r.empresa, 0) * P_DIEZ) / 100);
-              const rs = r.utilidad - r.comision - r.nomina - r.empresa - r.diezmo;
+              r.empresa = Math.round((Math.max(r.utilidad - r.comision - r.nomina - r.bonos, 0) * P_EMP) / 100);
+              r.diezmo = Math.round((Math.max(r.utilidad - r.comision - r.nomina - r.bonos - r.empresa, 0) * P_DIEZ) / 100);
+              const rs = r.utilidad - r.comision - r.nomina - r.bonos - r.empresa - r.diezmo;
               r.socio1 = Math.round((rs * S1) / 100); r.socio2 = Math.round((rs * S2) / 100);
             });
           }
-          const resto = util_total - prov - nomina - empresa - diezmo;
-          const detalle_gastos = gs.map((g) => (g.concepto || 'Gasto') + ' (' + (g.pais || 'General') + '): $' + Math.round(g.valor).toLocaleString('es-CO')).join('; ') + (diezmo > 0 ? '; Diezmo (' + P_DIEZ + '%): $' + diezmo.toLocaleString('es-CO') : '') + (trabajadores.length ? '; Nómina: ' + pagosP.map((x) => x.w.nombre + ' $' + x.pago.toLocaleString('es-CO')).join('; ') : '');
+          const resto = util_total - prov - nomina - bonos - empresa - diezmo;
+          const detalle_gastos = gs.map((g) => (g.concepto || 'Gasto') + ' (' + (g.pais || 'General') + '): $' + Math.round(g.valor).toLocaleString('es-CO')).join('; ') + (bonos > 0 ? '; Bonificaciones (' + bonosP.length + '): $' + bonos.toLocaleString('es-CO') : '') + (diezmo > 0 ? '; Diezmo (' + P_DIEZ + '%): $' + diezmo.toLocaleString('es-CO') : '') + (trabajadores.length ? '; Nómina: ' + pagosP.map((x) => x.w.nombre + ' $' + x.pago.toLocaleString('es-CO')).join('; ') : '');
           tot.push({
             periodo: p.periodo, tipo: p.tipo, mensual: !!p.mensual, desde: p.desde, hasta: p.hasta, completo: p.hasta < hoy, datos_desde: datosDesde, parcial: p.desde < datosDesde,
             ventas: Math.round(ventas), ventas_n: n, conversaciones: conv, pauta_iva: pauta, utilidad_paises: util_p, gastos: gasto_total, utilidad_total: util_total,
-            pct_prov: P_PROV, proveedores: prov, pct_trab: P_TRAB, nomina, pct_emp: P_EMP, empresa, pct_diezmo: P_DIEZ, diezmo, pct_s1: S1, pct_s2: S2,
+            pct_prov: P_PROV, proveedores: prov, pct_trab: P_TRAB, nomina, bonos, pct_emp: P_EMP, empresa, pct_diezmo: P_DIEZ, diezmo, pct_s1: S1, pct_s2: S2,
             socio1: Math.round((resto * S1) / 100), socio2: Math.round((resto * S2) / 100),
             rentabilidad: pauta > 0 ? Math.round((util_total / pauta) * 1000) / 10 : null,
             roas: pauta > 0 ? Math.round((ventas / pauta) * 100) / 100 : null, detalle_gastos,
@@ -965,6 +981,7 @@
           PCT_KEYS.forEach((k) => { if (c[k] !== null && c[k] !== undefined && c[k] !== '') t[k] = c[k]; });
           t.guardado = true; t.registrado = c.registrado;
           { const dz = String(c.detalle_gastos || '').split('Nómina:')[0].match(/Diezmo \(([\d.,]+)%\):\s*\$\s*([\d.,]+)/); t.pct_diezmo = dz ? leerValor(dz[1]) : 0; t.diezmo = dz ? leerValor(dz[2]) : 0; }
+          { const bn = String(c.detalle_gastos || '').split('Nómina:')[0].match(/Bonificaciones \((\d+)\):\s*\$\s*([\d.,]+)/); t.bonos = bn ? leerValor(bn[2]) : 0; }
           // pagos a trabajadores guardados en el detalle («Nómina: Nombre $x; …»)
           const m = String(c.detalle_gastos || '').split('Nómina:')[1];
           if (m) {
@@ -981,14 +998,15 @@
           const r = pai.find((x) => x.periodo === c.id && x.pais === c.pais); if (!r) return;
           r.calculado = { ...r };
           ['moneda', 'tasa', 'ventas_n', 'ventas_local', 'ventas', 'gastos', 'pauta_iva', 'utilidad', 'pct_prov', 'comision', 'comision_local', 'utilidad_final', 'gastos_local', 'pauta_local', 'utilidad_local', 'utilidad_final_local'].forEach((k) => { if (c[k] !== null && c[k] !== undefined && c[k] !== '') r[k] = c[k]; });
+          bonosF.filter((b) => b.periodo === c.id && b.pais === c.pais && b.moneda !== 'COP' && r.tasa).forEach((b) => { b.cop = Math.round(b.local * r.tasa); });
           r.utilidad_total = r.utilidad; r.proveedores = r.comision; r.guardado = true; r.tasa_manual = false; r.tasa_avances = 0;
         });
         // Cierres guardados: el % de cada socio sale de lo que se les pagó (antes no se guardaba y salía el de Configuración de hoy)
         tot.filter((t) => t.guardado).forEach((t) => { const r_ = (Number(t.socio1) || 0) + (Number(t.socio2) || 0); if (r_ > 0) { t.pct_s1 = Math.round((t.socio1 / r_) * 1000) / 10; t.pct_s2 = Math.round((100 - t.pct_s1) * 10) / 10; } });
         // «Mes de …» antes de dic 2026: la suma de sus quincenas (guardadas tal cual), para que diga lo mismo que se pagó.
         // Antes se recalculaba con los % de hoy y, en septiembre, sumaba ventas del 1 al 15 sin pauta (Meta empieza el 16).
-        const SUMA_T = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'utilidad_paises', 'gastos', 'utilidad_total', 'proveedores', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2'];
-        const SUMA_P = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'gastos', 'utilidad', 'utilidad_total', 'comision', 'proveedores', 'utilidad_final', 'nomina', 'empresa', 'diezmo', 'socio1', 'socio2', 'ventas_local', 'sobrante_local', 'pauta_local', 'gastos_local', 'utilidad_local', 'comision_local', 'utilidad_final_local'];
+        const SUMA_T = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'utilidad_paises', 'gastos', 'utilidad_total', 'proveedores', 'nomina', 'bonos', 'empresa', 'diezmo', 'socio1', 'socio2'];
+        const SUMA_P = ['ventas', 'ventas_n', 'conversaciones', 'pauta_iva', 'gastos', 'utilidad', 'utilidad_total', 'comision', 'proveedores', 'utilidad_final', 'nomina', 'bonos', 'empresa', 'diezmo', 'socio1', 'socio2', 'ventas_local', 'sobrante_local', 'pauta_local', 'gastos_local', 'utilidad_local', 'comision_local', 'utilidad_final_local'];
         const pctDe = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
         tot.filter((t) => t.tipo === 'Mes' && !t.mensual).forEach((t) => {
           const qs = tot.filter((q) => q.tipo === 'Quincena' && q.periodo.slice(0, 7) === t.periodo).sort((a, b) => a.desde.localeCompare(b.desde));
@@ -996,7 +1014,7 @@
           t.calculado = { ...t };
           SUMA_T.forEach((k) => { t[k] = qs.reduce((s0, q) => s0 + (Number(q[k]) || 0), 0); });
           t.desde = qs[0].desde; t.parcial = false; t.de_quincenas = qs.map((q) => q.periodo);
-          const base1 = t.utilidad_total - t.proveedores, base2 = base1 - t.nomina, base3 = base2 - t.empresa, r_ = t.socio1 + t.socio2;
+          const base1 = t.utilidad_total - t.proveedores, base2 = base1 - t.nomina - (t.bonos || 0), base3 = base2 - t.empresa, r_ = t.socio1 + t.socio2;
           t.pct_trab = pctDe(t.nomina, base1); t.pct_emp = pctDe(t.empresa, base2); t.pct_diezmo = pctDe(t.diezmo, base3);
           if (r_ > 0) { t.pct_s1 = pctDe(t.socio1, r_); t.pct_s2 = Math.round((100 - t.pct_s1) * 10) / 10; }
           t.rentabilidad = t.pauta_iva > 0 ? Math.round((t.utilidad_total / t.pauta_iva) * 1000) / 10 : null;
@@ -1016,7 +1034,7 @@
             r.roas = r.pauta_iva > 0 ? Math.round((r.ventas / r.pauta_iva) * 100) / 100 : null;
           });
         });
-          return [...tot.map((t) => ({ nivel: 'total', clave: t.periodo, ...t })), ...pai.map((p) => ({ nivel: 'pais', ...p })), ...pagos];
+          return [...tot.map((t) => ({ nivel: 'total', clave: t.periodo, ...t })), ...pai.map((p) => ({ nivel: 'pais', ...p })), ...pagos, ...bonosF];
     },
   });
   dash.calc('liquidacion_paises', {
